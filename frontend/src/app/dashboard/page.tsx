@@ -28,6 +28,16 @@ export default function DashboardPage() {
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const dismissalTotals = data?.dismissal_totals ?? {
+    total: 0,
+    bowled: 0,
+    stumping: 0,
+    caught: 0,
+    lbw: 0,
+    run_out: 0,
+    hit_wicket: 0,
+    other: 0,
+  };
 
   const load = async () => {
     setLoading(true);
@@ -47,22 +57,22 @@ export default function DashboardPage() {
   }, []);
 
   const dashboardTotals = [
-    { label: "Total Runs", value: data ? data.total_runs.toLocaleString() : "0" },
-    { label: "Wickets", value: data ? data.wickets_taken.toLocaleString() : "0" },
-    { label: "4s", value: data ? data.fours.toLocaleString() : "0" },
-    { label: "6s", value: data ? data.sixes.toLocaleString() : "0" },
-    { label: "Avg Strike Rate", value: `${data ? data.avg_strike_rate.toFixed(2) : "0.00"}%` },
-    { label: "Avg Economy", value: data ? data.avg_economy.toFixed(2) : "0.00" },
+    { label: "Total Runs", value: (data?.total_runs ?? 0).toLocaleString() },
+    { label: "Wickets", value: (data?.wickets_taken ?? 0).toLocaleString() },
+    { label: "4s", value: (data?.fours ?? 0).toLocaleString() },
+    { label: "6s", value: (data?.sixes ?? 0).toLocaleString() },
+    { label: "Avg Strike Rate", value: `${(data?.avg_strike_rate ?? 0).toFixed(2)}%` },
+    { label: "Avg Economy", value: (data?.avg_economy ?? 0).toFixed(2) },
   ];
 
   const dismissalCards = [
-    { label: "Total Dismissals", value: data ? data.dismissal_totals.total.toLocaleString() : "0" },
-    { label: "Bowled", value: data ? data.dismissal_totals.bowled.toLocaleString() : "0" },
-    { label: "Stumping", value: data ? data.dismissal_totals.stumping.toLocaleString() : "0" },
-    { label: "Caught / Catchout", value: data ? data.dismissal_totals.caught.toLocaleString() : "0" },
-    { label: "LBW", value: data ? data.dismissal_totals.lbw.toLocaleString() : "0" },
-    { label: "Run Out", value: data ? data.dismissal_totals.run_out.toLocaleString() : "0" },
-    { label: "Hit Wicket", value: data ? data.dismissal_totals.hit_wicket.toLocaleString() : "0" },
+    { label: "Total Dismissals", value: dismissalTotals.total.toLocaleString() },
+    { label: "Bowled", value: dismissalTotals.bowled.toLocaleString() },
+    { label: "Stumping", value: dismissalTotals.stumping.toLocaleString() },
+    { label: "Caught / Catchout", value: dismissalTotals.caught.toLocaleString() },
+    { label: "LBW", value: dismissalTotals.lbw.toLocaleString() },
+    { label: "Run Out", value: dismissalTotals.run_out.toLocaleString() },
+    { label: "Hit Wicket", value: dismissalTotals.hit_wicket.toLocaleString() },
   ];
 
   return (

@@ -247,6 +247,7 @@ class DashboardResponse(BaseModel):
   bat_first_win_percentage: float
   toss_conversion_percentage: float
   highest_score: int
+  dismissal_totals: dict[str, int]
   top_run_scorers: list[dict[str, Any]]
   top_wicket_takers: list[dict[str, Any]]
   top_four_hitters: list[dict[str, Any]]

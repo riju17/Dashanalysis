@@ -169,6 +169,52 @@ function scorePlayerAnalytics(candidate: PlayerAnalytics) {
   return (hasMatchwiseRows ? 10 : 0) + (hasAggregateActivity ? 1 : 0);
 }
 
+const emptyDashboardTotals = {
+  total: 0,
+  bowled: 0,
+  stumping: 0,
+  caught: 0,
+  lbw: 0,
+  run_out: 0,
+  hit_wicket: 0,
+  other: 0,
+};
+
+function normalizeDashboardData(payload: unknown): DashboardData {
+  const candidate = (payload && typeof payload === "object" ? payload : {}) as Partial<DashboardData> & {
+    dismissal_totals?: Partial<DashboardData["dismissal_totals"]>;
+  };
+
+  return {
+    total_matches: candidate.total_matches ?? 0,
+    total_teams: candidate.total_teams ?? 0,
+    total_players: candidate.total_players ?? 0,
+    average_first_innings_score: candidate.average_first_innings_score ?? 0,
+    total_runs: candidate.total_runs ?? 0,
+    avg_strike_rate: candidate.avg_strike_rate ?? 0,
+    avg_economy: candidate.avg_economy ?? 0,
+    fours: candidate.fours ?? 0,
+    sixes: candidate.sixes ?? 0,
+    wickets_taken: candidate.wickets_taken ?? 0,
+    chase_win_percentage: candidate.chase_win_percentage ?? 0,
+    bat_first_win_percentage: candidate.bat_first_win_percentage ?? 0,
+    toss_conversion_percentage: candidate.toss_conversion_percentage ?? 0,
+    highest_score: candidate.highest_score ?? 0,
+    dismissal_totals: {
+      ...emptyDashboardTotals,
+      ...(candidate.dismissal_totals ?? {}),
+    },
+    top_run_scorers: Array.isArray(candidate.top_run_scorers) ? candidate.top_run_scorers : [],
+    top_wicket_takers: Array.isArray(candidate.top_wicket_takers) ? candidate.top_wicket_takers : [],
+    top_four_hitters: Array.isArray(candidate.top_four_hitters) ? candidate.top_four_hitters : [],
+    top_six_hitters: Array.isArray(candidate.top_six_hitters) ? candidate.top_six_hitters : [],
+    top_dot_ball_bowlers: Array.isArray(candidate.top_dot_ball_bowlers) ? candidate.top_dot_ball_bowlers : [],
+    team_win_percentage_chart: Array.isArray(candidate.team_win_percentage_chart) ? candidate.team_win_percentage_chart : [],
+    venue_score_chart: Array.isArray(candidate.venue_score_chart) ? candidate.venue_score_chart : [],
+    summary_points: Array.isArray(candidate.summary_points) ? candidate.summary_points : [],
+  };
+}
+
 async function getPlayerAnalytics(path: string): Promise<PlayerAnalytics> {
   const headers = buildHeaders();
   let lastError: unknown = null;
@@ -202,7 +248,7 @@ async function getPlayerAnalytics(path: string): Promise<PlayerAnalytics> {
 }
 
 export const api = {
-  getDashboard: () => request<DashboardData>("/analytics/dashboard"),
+  getDashboard: async () => normalizeDashboardData(await request<unknown>("/analytics/dashboard")),
   getTeams: () => request<Team[]>("/teams"),
   getTeam: (teamId: string) => request<TeamAnalytics>(`/analytics/team/${teamId}`),
   getVenues: () => request<Venue[]>("/venues"),
