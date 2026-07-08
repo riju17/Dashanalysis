@@ -95,6 +95,16 @@ export type DashboardData = {
   bat_first_win_percentage: number;
   toss_conversion_percentage: number;
   highest_score: number;
+  dismissal_totals: {
+    total: number;
+    bowled: number;
+    stumping: number;
+    caught: number;
+    lbw: number;
+    run_out: number;
+    hit_wicket: number;
+    other: number;
+  };
   top_run_scorers: Array<{ player_id: string; player_name: string; runs: number }>;
   top_wicket_takers: Array<{ player_id: string; player_name: string; wickets: number }>;
   top_four_hitters: Array<{ player_id: string; player_name: string; fours: number }>;
@@ -167,6 +177,7 @@ export type StandingRow = {
   played: number;
   wins: number;
   losses: number;
+  draws: number;
   points: number;
 };
 

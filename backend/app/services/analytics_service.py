@@ -10,10 +10,14 @@ import pandas as pd
 from app.data.store import store
 from app.utils.cricket_calculations import (
     all_rounder_index,
+    batting_average,
     batting_impact,
     bowling_impact,
     balls_to_overs,
     clamp,
+    dismissal_category,
+    is_no_result_result_type,
+    is_not_out_dismissal,
     parse_overs_to_balls,
     percentage,
     safe_divide,
@@ -248,8 +252,58 @@ def _unique_match_ids(rows: list[dict[str, Any]]) -> list[str]:
     return list(dict.fromkeys(match_ids))
 
 
+def _is_no_result_match(match: dict[str, Any]) -> bool:
+    if is_no_result_result_type(match.get("result_type")):
+        return True
+    if match.get("result_type"):
+        return False
+    has_winner = bool(match.get("winner_id"))
+    has_loser = bool(match.get("loser_id"))
+    first_score = match.get("first_innings_score")
+    second_score = match.get("second_innings_score")
+    first_overs = match.get("first_innings_overs")
+    second_overs = match.get("second_innings_overs")
+    if has_winner or has_loser:
+        return False
+    scoreless = first_score in (None, 0) and second_score in (None, 0)
+    overless = first_overs in (None, 0, 0.0) and second_overs in (None, 0, 0.0)
+    return scoreless and overless
+
+
+def _completed_matches(matches: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [match for match in matches if not _is_no_result_match(match)]
+
+
+def _first_innings_scores(matches: list[dict[str, Any]]) -> list[float]:
+    return [float(match.get("first_innings_score")) for match in matches if match.get("first_innings_score") is not None]
+
+
+def _second_innings_scores(matches: list[dict[str, Any]]) -> list[float]:
+    return [float(match.get("second_innings_score")) for match in matches if match.get("second_innings_score") is not None]
+
+
 def _matches_played_from_rows(rows: list[dict[str, Any]]) -> int:
     return len(_unique_match_ids(rows))
+
+
+def _dismissal_totals(rows: list[dict[str, Any]]) -> dict[str, int]:
+    totals = {
+        "total": 0,
+        "bowled": 0,
+        "stumping": 0,
+        "caught": 0,
+        "lbw": 0,
+        "run_out": 0,
+        "hit_wicket": 0,
+        "other": 0,
+    }
+    for row in rows:
+        category = dismissal_category(row.get("dismissal"))
+        if category is None:
+            continue
+        totals["total"] += 1
+        totals[category if category in totals else "other"] += 1
+    return totals
 
 
 def _has_batting_contribution(stat_row: dict[str, Any]) -> bool:
@@ -399,6 +453,16 @@ class AnalyticsService:
             "bat_first_win_percentage": 0.0,
             "toss_conversion_percentage": 0.0,
             "highest_score": 0,
+            "dismissal_totals": {
+                "total": 0,
+                "bowled": 0,
+                "stumping": 0,
+                "caught": 0,
+                "lbw": 0,
+                "run_out": 0,
+                "hit_wicket": 0,
+                "other": 0,
+            },
             "top_run_scorers": [],
             "top_wicket_takers": [],
             "team_win_percentage_chart": [],
@@ -504,6 +568,7 @@ class AnalyticsService:
         player_lookup: dict[str, dict[str, Any]] = {}
 
         try:
+            completed_matches = _completed_matches(matches)
             total_runs = int(stats_df["runs"].sum()) if not stats_df.empty else 0
             total_balls = int(stats_df["balls"].sum()) if not stats_df.empty else 0
             _overs_display, total_bowler_balls = self._overs_total(stats_df["overs"]) if not stats_df.empty and "overs" in stats_df else (0.0, 0)
@@ -511,20 +576,22 @@ class AnalyticsService:
             total_fours = int(stats_df["fours"].sum()) if not stats_df.empty else 0
             total_sixes = int(stats_df["sixes"].sum()) if not stats_df.empty else 0
             total_wickets = int(stats_df["wickets"].sum()) if not stats_df.empty else 0
-            average_first_innings_score = round(matches_df["first_innings_score"].mean(), 2) if not matches_df.empty else 0.0
-            chase_wins = [m for m in matches if m.get("winner_id") and str(m.get("winner_id")) != str(m.get("bat_first_team_id"))]
-            chase_win_percentage = round(percentage(len(chase_wins), len(matches)), 2) if matches else 0.0
+            dismissal_totals = _dismissal_totals(stats_rows)
+            first_scores = _first_innings_scores(completed_matches)
+            average_first_innings_score = round(sum(first_scores) / len(first_scores), 2) if first_scores else 0.0
+            chase_wins = [m for m in completed_matches if m.get("winner_id") and str(m.get("winner_id")) != str(m.get("bat_first_team_id"))]
+            chase_win_percentage = round(percentage(len(chase_wins), len(completed_matches)), 2) if completed_matches else 0.0
             bat_first_wins = [
                 m
-                for m in matches
+                for m in completed_matches
                 if m.get("winner_id") and m.get("bat_first_team_id") and str(m["winner_id"]) == str(m["bat_first_team_id"])
             ]
-            bat_first_total = [m for m in matches if m.get("bat_first_team_id")]
+            bat_first_total = [m for m in completed_matches if m.get("bat_first_team_id")]
             bat_first_win_percentage = round(percentage(len(bat_first_wins), len(bat_first_total)), 2) if bat_first_total else 0.0
-            toss_wins = [m for m in matches if m.get("toss_winner_id")]
-            toss_conversion_wins = [m for m in matches if m.get("toss_winner_id") and m.get("winner_id") == m.get("toss_winner_id")]
+            toss_wins = [m for m in completed_matches if m.get("toss_winner_id")]
+            toss_conversion_wins = [m for m in completed_matches if m.get("toss_winner_id") and m.get("winner_id") == m.get("toss_winner_id")]
             toss_conversion_percentage = round(percentage(len(toss_conversion_wins), len(toss_wins)), 2) if toss_wins else 0.0
-            highest_score = int(matches_df["first_innings_score"].max()) if not matches_df.empty else 0
+            highest_score = int(max(first_scores)) if first_scores else 0
             response.update(
                 {
                     "total_matches": len(matches),
@@ -541,10 +608,11 @@ class AnalyticsService:
                     "bat_first_win_percentage": bat_first_win_percentage,
                     "toss_conversion_percentage": toss_conversion_percentage,
                     "highest_score": highest_score,
+                    "dismissal_totals": dismissal_totals,
                 }
             )
             response["summary_points"] = [
-                f"{len(matches)} completed matches analysed across {len(teams)} teams.",
+                f"{len(completed_matches)} completed matches analysed across {len(teams)} teams.",
                 f"Average first innings score sits at {average_first_innings_score:.1f}.",
                 f"Toss winners converted into victories {toss_conversion_percentage:.1f}% of the time.",
             ]
@@ -659,13 +727,15 @@ class AnalyticsService:
             for team in self._teams(context):
                 team_id = str(team.get("id"))
                 team_matches = [m for m in matches if str(m.get("team_a_id")) == team_id or str(m.get("team_b_id")) == team_id]
-                wins = [m for m in team_matches if str(m.get("winner_id")) == team_id]
-                losses = [m for m in team_matches if m.get("winner_id") and str(m.get("winner_id")) != team_id]
+                no_result_matches = [m for m in team_matches if _is_no_result_match(m)]
+                completed_team_matches = [m for m in team_matches if not _is_no_result_match(m)]
+                wins = [m for m in completed_team_matches if str(m.get("winner_id")) == team_id]
+                losses = [m for m in completed_team_matches if m.get("winner_id") and str(m.get("winner_id")) != team_id]
                 runs_for = 0.0
                 runs_against = 0.0
                 overs_for_balls = 0
                 overs_against_balls = 0
-                for match in team_matches:
+                for match in completed_team_matches:
                     if str(match.get("bat_first_team_id")) == team_id:
                         runs_for += float(match.get("first_innings_score") or 0)
                         overs_for_balls += parse_overs_to_balls(float(match.get("first_innings_overs") or 0))
@@ -686,7 +756,8 @@ class AnalyticsService:
                         "played": len(team_matches),
                         "wins": len(wins),
                         "losses": len(losses),
-                        "points": len(wins) * 2,
+                        "draws": len(no_result_matches),
+                        "points": (len(wins) * 2) + len(no_result_matches),
                         "nrr": f"{nrr:.4f}",
                     }
                 )
@@ -712,14 +783,15 @@ class AnalyticsService:
                 empty["insights"] = ["No matches available for this team yet."]
                 return empty
 
-            wins = [m for m in matches if str(m.get("winner_id")) == team_id]
-            losses = [m for m in matches if str(m.get("loser_id")) == team_id]
-            bat_first_matches = [m for m in matches if str(m.get("bat_first_team_id")) == team_id]
-            chase_matches = [m for m in matches if str(m.get("bat_first_team_id")) != team_id]
-            bat_first_wins = [m for m in bat_first_matches if str(m.get("winner_id")) == team_id]
-            chase_wins = [m for m in chase_matches if str(m.get("winner_id")) == team_id]
-            toss_wins = [m for m in matches if str(m.get("toss_winner_id")) == team_id]
-            wins_after_toss = [m for m in matches if str(m.get("toss_winner_id")) == team_id and str(m.get("winner_id")) == team_id]
+            completed_matches = _completed_matches(matches)
+            wins = [m for m in completed_matches if str(m.get("winner_id")) == team_id]
+            losses = [m for m in completed_matches if str(m.get("loser_id")) == team_id]
+            bat_first_matches = [m for m in completed_matches if str(m.get("bat_first_team_id")) == team_id]
+            chase_matches = [m for m in completed_matches if str(m.get("bat_first_team_id")) != team_id]
+            bat_first_wins = [m for m in bat_first_matches if m.get("winner_id") and str(m.get("winner_id")) == team_id]
+            chase_wins = [m for m in chase_matches if m.get("winner_id") and str(m.get("winner_id")) == team_id]
+            toss_wins = [m for m in completed_matches if str(m.get("toss_winner_id")) == team_id]
+            wins_after_toss = [m for m in completed_matches if str(m.get("toss_winner_id")) == team_id and str(m.get("winner_id")) == team_id]
             scores_batting_first = [m.get("first_innings_score", 0) for m in bat_first_matches if m.get("first_innings_score") is not None]
             scores_chasing = [m.get("second_innings_score", 0) for m in chase_matches if m.get("second_innings_score") is not None]
             recent_matches = sorted(
@@ -742,7 +814,7 @@ class AnalyticsService:
                 "matches_played": len(matches),
                 "wins": len(wins),
                 "losses": len(losses),
-                "win_percentage": round(percentage(len(wins), len(matches)), 2),
+                "win_percentage": round(percentage(len(wins), len(completed_matches)), 2) if completed_matches else 0.0,
                 "bat_first_matches": len(bat_first_matches),
                 "bat_first_wins": len(bat_first_wins),
                 "bat_first_win_percentage": round(percentage(len(bat_first_wins), len(bat_first_matches)), 2),
@@ -763,7 +835,7 @@ class AnalyticsService:
                 "form_index": round(recent_form_index, 2),
                 "team_strength_score": round(
                     team_strength_score(
-                        percentage(len(wins), len(matches)),
+                        percentage(len(wins), len(completed_matches)) if completed_matches else 0.0,
                         recent_form_index,
                         batting_strength,
                         bowling_strength,
@@ -834,6 +906,8 @@ class AnalyticsService:
                 total_runs = int(stats_df["runs"].sum()) if "runs" in stats_df else 0
                 total_balls = int(stats_df["balls"].sum()) if "balls" in stats_df else 0
                 total_matches = max(len(stats_df), 1)
+                not_out_matches = sum(1 for row in stats if is_not_out_dismissal(row.get("dismissal")))
+                dismissals = max(total_matches - not_out_matches, 0)
                 fours = int(stats_df["fours"].sum()) if "fours" in stats_df else 0
                 sixes = int(stats_df["sixes"].sum()) if "sixes" in stats_df else 0
                 overs, overs_balls = self._overs_total(stats_df["overs"]) if "overs" in stats_df else (0.0, 0)
@@ -845,7 +919,7 @@ class AnalyticsService:
                     "total_runs": total_runs,
                     "total_balls": total_balls,
                     "batting_strike_rate": round((total_runs / total_balls) * 100, 2) if total_balls else 0.0,
-                    "average_runs_per_match": round(total_runs / total_matches, 2),
+                    "average_runs_per_match": round(batting_average(total_runs, dismissals), 2) if dismissals else 0.0,
                     "fours": fours,
                     "sixes": sixes,
                     "boundary_percentage": round(percentage(fours + sixes, total_balls), 2) if total_balls else 0.0,
@@ -1302,6 +1376,7 @@ class AnalyticsService:
                 return self._empty_venue_summary(None)
 
             matches = [m for m in self._matches(context) if str(m.get("venue_id")) == venue_id]
+            completed_matches = _completed_matches(matches)
             if not matches:
                 metrics = {
                     "total_matches": 0,
@@ -1316,10 +1391,10 @@ class AnalyticsService:
                     "safe_score": 0.0,
                 }
                 return {"venue": venue, "metrics": metrics, "insights": ["No venue history available yet."]}
-            first_scores = [m.get("first_innings_score", 0) for m in matches if m.get("first_innings_score") is not None]
-            second_scores = [m.get("second_innings_score", 0) for m in matches if m.get("second_innings_score") is not None]
-            bat_first_wins = [m for m in matches if str(m.get("winner_id")) == str(m.get("bat_first_team_id"))]
-            chase_wins = [m for m in matches if str(m.get("winner_id")) != str(m.get("bat_first_team_id"))]
+            first_scores = [m.get("first_innings_score", 0) for m in completed_matches if m.get("first_innings_score") is not None]
+            second_scores = [m.get("second_innings_score", 0) for m in completed_matches if m.get("second_innings_score") is not None]
+            bat_first_wins = [m for m in completed_matches if m.get("winner_id") and str(m.get("winner_id")) == str(m.get("bat_first_team_id"))]
+            chase_wins = [m for m in completed_matches if m.get("winner_id") and str(m.get("winner_id")) != str(m.get("bat_first_team_id"))]
             successful_chases = [m.get("second_innings_score", 0) for m in chase_wins]
             defended_scores = [m.get("first_innings_score", 0) for m in bat_first_wins]
             average_first = round(sum(first_scores) / len(first_scores), 2) if first_scores else 0.0
@@ -1327,8 +1402,8 @@ class AnalyticsService:
                 "total_matches": len(matches),
                 "average_first_innings_score": average_first,
                 "average_second_innings_score": round(sum(second_scores) / len(second_scores), 2) if second_scores else 0.0,
-                "bat_first_win_percentage": round(percentage(len(bat_first_wins), len(matches)), 2),
-                "chase_win_percentage": round(percentage(len(chase_wins), len(matches)), 2),
+                "bat_first_win_percentage": round(percentage(len(bat_first_wins), len(completed_matches)), 2) if completed_matches else 0.0,
+                "chase_win_percentage": round(percentage(len(chase_wins), len(completed_matches)), 2) if completed_matches else 0.0,
                 "highest_score": max(first_scores) if first_scores else 0,
                 "highest_successful_chase": max(successful_chases) if successful_chases else 0,
                 "lowest_defended_score": min(defended_scores) if defended_scores else 0,
@@ -1346,20 +1421,21 @@ class AnalyticsService:
         context = self._context(context, "teams", "matches")
         try:
             matches = [m for m in self._matches(context) if m.get("toss_winner_id")]
-            toss_wins = [m for m in matches if str(m.get("winner_id")) == str(m.get("toss_winner_id"))]
-            bat_decisions = [m for m in matches if m.get("toss_decision") == "bat"]
-            bowl_decisions = [m for m in matches if m.get("toss_decision") == "bowl"]
+            completed_matches = _completed_matches(matches)
+            toss_wins = [m for m in completed_matches if str(m.get("winner_id")) == str(m.get("toss_winner_id"))]
+            bat_decisions = [m for m in completed_matches if m.get("toss_decision") == "bat"]
+            bowl_decisions = [m for m in completed_matches if m.get("toss_decision") == "bowl"]
             bat_success = [m for m in bat_decisions if str(m.get("winner_id")) == str(m.get("toss_winner_id"))]
             bowl_success = [m for m in bowl_decisions if str(m.get("winner_id")) == str(m.get("toss_winner_id"))]
             overall = {
-                "toss_winner_match_win_percentage": round(percentage(len(toss_wins), len(matches)), 2) if matches else 0.0,
+                "toss_winner_match_win_percentage": round(percentage(len(toss_wins), len(completed_matches)), 2) if completed_matches else 0.0,
                 "bat_decision_success_percentage": round(percentage(len(bat_success), len(bat_decisions)), 2) if bat_decisions else 0.0,
                 "bowl_decision_success_percentage": round(percentage(len(bowl_success), len(bowl_decisions)), 2) if bowl_decisions else 0.0,
             }
             team_wise = []
             for team in self._teams(context):
                 team_id = str(team.get("id"))
-                team_matches = [m for m in matches if str(m.get("toss_winner_id")) == team_id]
+                team_matches = [m for m in completed_matches if str(m.get("toss_winner_id")) == team_id]
                 conversions = [m for m in team_matches if str(m.get("winner_id")) == team_id]
                 team_wise.append(
                     {
@@ -1389,15 +1465,21 @@ class AnalyticsService:
                 for m in self._matches(context)
                 if {str(m.get("team_a_id")), str(m.get("team_b_id"))} == {team_a_id, team_b_id}
             ]
-            team_a_wins = [m for m in matches if str(m.get("winner_id")) == team_a_id]
-            team_b_wins = [m for m in matches if str(m.get("winner_id")) == team_b_id]
+            completed_matches = _completed_matches(matches)
+            team_a_wins = [m for m in completed_matches if m.get("winner_id") and str(m.get("winner_id")) == team_a_id]
+            team_b_wins = [m for m in completed_matches if m.get("winner_id") and str(m.get("winner_id")) == team_b_id]
             metrics = {
                 "matches_played": len(matches),
                 "team_a_wins": len(team_a_wins),
                 "team_b_wins": len(team_b_wins),
-                "team_a_win_percentage": round(percentage(len(team_a_wins), len(matches)), 2) if matches else 0.0,
-                "team_b_win_percentage": round(percentage(len(team_b_wins), len(matches)), 2) if matches else 0.0,
-                "average_first_innings_score": round(sum(m.get("first_innings_score", 0) for m in matches) / len(matches), 2) if matches else 0.0,
+                "team_a_win_percentage": round(percentage(len(team_a_wins), len(completed_matches)), 2) if completed_matches else 0.0,
+                "team_b_win_percentage": round(percentage(len(team_b_wins), len(completed_matches)), 2) if completed_matches else 0.0,
+                "average_first_innings_score": round(
+                    sum(_first_innings_scores(completed_matches)) / len(_first_innings_scores(completed_matches)),
+                    2,
+                )
+                if _first_innings_scores(completed_matches)
+                else 0.0,
             }
             recent_matches = sorted(matches, key=lambda item: item.get("match_date", ""), reverse=True)[:5]
             insights = [
@@ -1416,7 +1498,11 @@ class AnalyticsService:
 
     def _recent_form_index(self, team_id: str, context: dict[str, list[dict[str, Any]]] | None = None) -> float:
         matches = sorted(
-            [m for m in self._matches(context) if str(m.get("team_a_id")) == team_id or str(m.get("team_b_id")) == team_id],
+            [
+                m
+                for m in self._matches(context)
+                if (str(m.get("team_a_id")) == team_id or str(m.get("team_b_id")) == team_id) and not _is_no_result_match(m)
+            ],
             key=lambda item: item.get("match_date", ""),
             reverse=True,
         )[:5]

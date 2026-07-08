@@ -521,30 +521,17 @@ class ImportService:
         )
 
     def _result_payload(self, first_innings: dict[str, Any], second_innings: dict[str, Any], result: dict[str, Any], team_a_id: str, team_b_id: str):
-        if first_innings.get("score", 0) > second_innings.get("score", 0):
-            return {
-                "winner_id": team_a_id,
-                "loser_id": team_b_id,
-                "result_type": "runs",
-                "margin_runs": first_innings.get("score", 0) - second_innings.get("score", 0),
-                "margin_wickets": None,
-            }
-        if second_innings.get("score", 0) > first_innings.get("score", 0):
-            wickets_margin = max(1, min(10, 10 - int(second_innings.get("wickets", 0) or 0)))
-            return {
-                "winner_id": team_b_id,
-                "loser_id": team_a_id,
-                "result_type": "wickets",
-                "margin_runs": None,
-                "margin_wickets": wickets_margin,
-            }
-        return {
-            "winner_id": team_a_id,
-            "loser_id": team_b_id,
-            "result_type": result.get("result_type") or "runs",
-            "margin_runs": result.get("margin_runs"),
-            "margin_wickets": result.get("margin_wickets"),
-        }
+        return derive_match_result(
+            first_innings.get("score"),
+            second_innings.get("score"),
+            first_innings.get("wickets"),
+            second_innings.get("wickets"),
+            team_a_id,
+            team_b_id,
+            result.get("result_type"),
+            result.get("margin_runs"),
+            result.get("margin_wickets"),
+        )
 
     def _compose_notes(self, match_details: dict[str, Any], parsed_json: dict[str, Any]) -> str:
         notes = [

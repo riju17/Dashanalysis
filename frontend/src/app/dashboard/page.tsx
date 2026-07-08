@@ -55,6 +55,16 @@ export default function DashboardPage() {
     { label: "Avg Economy", value: data ? data.avg_economy.toFixed(2) : "0.00" },
   ];
 
+  const dismissalCards = [
+    { label: "Total Dismissals", value: data ? data.dismissal_totals.total.toLocaleString() : "0" },
+    { label: "Bowled", value: data ? data.dismissal_totals.bowled.toLocaleString() : "0" },
+    { label: "Stumping", value: data ? data.dismissal_totals.stumping.toLocaleString() : "0" },
+    { label: "Caught / Catchout", value: data ? data.dismissal_totals.caught.toLocaleString() : "0" },
+    { label: "LBW", value: data ? data.dismissal_totals.lbw.toLocaleString() : "0" },
+    { label: "Run Out", value: data ? data.dismissal_totals.run_out.toLocaleString() : "0" },
+    { label: "Hit Wicket", value: data ? data.dismissal_totals.hit_wicket.toLocaleString() : "0" },
+  ];
+
   return (
     <AppShell
       title="Main Dashboard"
@@ -91,6 +101,33 @@ export default function DashboardPage() {
                   key={item.label}
                   className={`rounded-2xl border px-4 py-4 ${
                     index % 2 === 0 ? "border-sky-300/20 bg-sky-400/10" : "border-blue-300/20 bg-blue-400/10"
+                  }`}
+                >
+                  <p className="text-[10px] uppercase tracking-[0.24em] text-slate-300/80">{item.label}</p>
+                  <p className="mt-2 text-2xl font-semibold text-white">{item.value}</p>
+                </div>
+              ))}
+            </div>
+          </GlassCard>
+
+          <GlassCard className="overflow-hidden border border-fuchsia-300/20 bg-gradient-to-r from-slate-950 via-fuchsia-950/50 to-slate-950">
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <p className="text-xs uppercase tracking-[0.32em] text-fuchsia-200/70">Dismissal Breakdown</p>
+                <h3 className="mt-2 text-lg font-semibold text-white">How wickets are being taken</h3>
+              </div>
+              <p className="text-sm text-fuchsia-100/80">Dismissal types across all completed matches</p>
+            </div>
+            <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              {dismissalCards.map((item, index) => (
+                <div
+                  key={item.label}
+                  className={`rounded-2xl border px-4 py-4 ${
+                    index === 0
+                      ? "border-fuchsia-300/20 bg-fuchsia-400/10"
+                      : index % 2 === 0
+                        ? "border-violet-300/20 bg-violet-400/10"
+                        : "border-rose-300/20 bg-rose-400/10"
                   }`}
                 >
                   <p className="text-[10px] uppercase tracking-[0.24em] text-slate-300/80">{item.label}</p>

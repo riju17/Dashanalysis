@@ -235,8 +235,8 @@ export default function MatchDetailPage() {
                 <SummaryField label="Bowl first" value={teamById.get(match.bowl_first_team_id || "")?.team_name || "Not set"} />
                 <SummaryField label="Winner" value={teamById.get(match.winner_id || "")?.team_name || "Not set"} />
                 <SummaryField label="Loser" value={teamById.get(match.loser_id || "")?.team_name || "Not set"} />
-                <SummaryField label="First innings" value={formatScore(match.first_innings_score, match.first_innings_wickets, match.first_innings_overs)} />
-                <SummaryField label="Second innings" value={formatScore(match.second_innings_score, match.second_innings_wickets, match.second_innings_overs)} />
+                <SummaryField label="First innings" value={formatScore(match, match.first_innings_score, match.first_innings_wickets, match.first_innings_overs)} />
+                <SummaryField label="Second innings" value={formatScore(match, match.second_innings_score, match.second_innings_wickets, match.second_innings_overs)} />
               </div>
               {match.notes && <p className="mt-4 rounded-2xl border border-white/10 bg-slate-950/50 px-4 py-3 text-sm text-slate-300">{match.notes}</p>}
             </GlassCard>
@@ -442,7 +442,8 @@ function formatNumber(value: number | null | undefined) {
   return Number.isInteger(value) ? String(value) : Number(value).toFixed(2).replace(/\.00$/, "");
 }
 
-function formatScore(score?: number | null, wickets?: number | null, overs?: number | null) {
+function formatScore(match: MatchRecord, score?: number | null, wickets?: number | null, overs?: number | null) {
+  if (match.result_type === "no_result") return "No result";
   return `${score ?? 0}/${wickets ?? 0} (${formatNumber(overs)} ov)`;
 }
 
@@ -453,6 +454,7 @@ function formatMargin(match: MatchRecord) {
 }
 
 function formatResult(match: MatchRecord) {
+  if (match.result_type === "no_result") return "No result";
   const winner = match.winner_id ? "Winner recorded" : "Result pending";
   return `${winner} • ${match.result_type || "unclassified"}`;
 }
