@@ -8,6 +8,8 @@ import { PlayerStatsForm } from "@/components/forms/PlayerStatsForm";
 import type { MatchRecord, Player, Team, Venue } from "@/types/cricket";
 import { Loader } from "@/components/ui/Loader";
 
+type ResultType = "runs" | "wickets" | "no_result";
+
 type PlayerStatRow = {
   player_id: string;
   team_id: string;
@@ -30,7 +32,7 @@ type PlayerStatRow = {
 };
 
 type DerivedOutcome = {
-  result_type: "runs" | "wickets";
+  result_type: ResultType;
   margin_runs: number | null;
   margin_wickets: number | null;
   winner_id?: string;
@@ -79,13 +81,23 @@ function deriveMatchOutcome({
   second_innings_wickets,
   bat_first_team_id,
   bowl_first_team_id,
+  result_type,
 }: {
   first_innings_score: number;
   second_innings_score: number;
   second_innings_wickets: number;
   bat_first_team_id: string;
   bowl_first_team_id: string;
+  result_type: ResultType;
 }): DerivedOutcome | null {
+  if (result_type === "no_result") {
+    return {
+      result_type: "no_result",
+      margin_runs: null,
+      margin_wickets: null,
+    };
+  }
+
   if (first_innings_score > second_innings_score) {
     return {
       result_type: "runs",
@@ -153,11 +165,12 @@ export function MatchEntryForm({ teams, venues, players, onSubmitted }: Props) {
       deriveMatchOutcome({
         first_innings_score: form.first_innings_score,
         second_innings_score: form.second_innings_score,
-        second_innings_wickets: form.second_innings_wickets,
-        bat_first_team_id: form.bat_first_team_id,
-        bowl_first_team_id: form.bowl_first_team_id,
-      }),
-    [form.first_innings_score, form.second_innings_score, form.second_innings_wickets, form.bat_first_team_id, form.bowl_first_team_id],
+      second_innings_wickets: form.second_innings_wickets,
+      bat_first_team_id: form.bat_first_team_id,
+      bowl_first_team_id: form.bowl_first_team_id,
+      result_type: form.result_type as ResultType,
+    }),
+    [form.first_innings_score, form.second_innings_score, form.second_innings_wickets, form.bat_first_team_id, form.bowl_first_team_id, form.result_type],
   );
 
   useEffect(() => {
@@ -187,6 +200,26 @@ export function MatchEntryForm({ teams, venues, players, onSubmitted }: Props) {
       if (derivedOutcome.result_type && next.result_type !== derivedOutcome.result_type) {
         next.result_type = derivedOutcome.result_type;
         changed = true;
+      }
+
+      if (derivedOutcome.result_type === "no_result") {
+        if (next.winner_id) {
+          next.winner_id = "";
+          changed = true;
+        }
+        if (next.loser_id) {
+          next.loser_id = "";
+          changed = true;
+        }
+        if (next.margin_runs !== 0) {
+          next.margin_runs = 0;
+          changed = true;
+        }
+        if (next.margin_wickets !== 0) {
+          next.margin_wickets = 0;
+          changed = true;
+        }
+        return changed ? next : current;
       }
 
       if (typeof derivedOutcome.margin_runs === "number" && next.margin_runs !== derivedOutcome.margin_runs) {
@@ -225,6 +258,7 @@ export function MatchEntryForm({ teams, venues, players, onSubmitted }: Props) {
     setLoading(true);
     setMessage("");
     try {
+      const noResult = form.result_type === "no_result";
       const payload = {
         ...form,
         team_a_id: form.team_a_id,
@@ -233,12 +267,18 @@ export function MatchEntryForm({ teams, venues, players, onSubmitted }: Props) {
         toss_winner_id: form.toss_winner_id || null,
         bat_first_team_id: form.bat_first_team_id || null,
         bowl_first_team_id: form.bowl_first_team_id || null,
-        player_of_match_id: form.player_of_match_id || null,
-        result_type: derivedOutcome?.result_type || form.result_type,
-        margin_runs: derivedOutcome?.margin_runs ?? (form.result_type === "runs" ? Number(form.margin_runs) : null),
-        margin_wickets: derivedOutcome?.margin_wickets ?? (form.result_type === "wickets" ? Number(form.margin_wickets) : null),
-        winner_id: derivedOutcome?.winner_id || form.winner_id || null,
-        loser_id: derivedOutcome?.loser_id || form.loser_id || null,
+        player_of_match_id: noResult ? null : form.player_of_match_id || null,
+        result_type: noResult ? "no_result" : derivedOutcome?.result_type || form.result_type,
+        margin_runs: noResult ? null : derivedOutcome?.margin_runs ?? (form.result_type === "runs" ? Number(form.margin_runs) : null),
+        margin_wickets: noResult ? null : derivedOutcome?.margin_wickets ?? (form.result_type === "wickets" ? Number(form.margin_wickets) : null),
+        winner_id: noResult ? null : derivedOutcome?.winner_id || form.winner_id || null,
+        loser_id: noResult ? null : derivedOutcome?.loser_id || form.loser_id || null,
+        first_innings_score: noResult ? null : form.first_innings_score,
+        first_innings_wickets: noResult ? null : form.first_innings_wickets,
+        first_innings_overs: noResult ? null : form.first_innings_overs,
+        second_innings_score: noResult ? null : form.second_innings_score,
+        second_innings_wickets: noResult ? null : form.second_innings_wickets,
+        second_innings_overs: noResult ? null : form.second_innings_overs,
       };
       const match = await api.createMatch(payload);
       if (rows.length > 0) {
@@ -375,7 +415,11 @@ export function MatchEntryForm({ teams, venues, players, onSubmitted }: Props) {
               </option>
             ))}
           </SelectField>
-          <Field label="Result type" value={derivedOutcome?.result_type || form.result_type} onChange={() => undefined} readOnly />
+          <SelectField label="Result type" value={form.result_type} onChange={(value) => update("result_type", value)}>
+            <option value="runs">Runs</option>
+            <option value="wickets">Wickets</option>
+            <option value="no_result">No result</option>
+          </SelectField>
           <Field label="Margin runs" type="number" value={derivedOutcome?.margin_runs ?? form.margin_runs} onChange={() => undefined} readOnly />
           <Field label="Margin wickets" type="number" value={derivedOutcome?.margin_wickets ?? form.margin_wickets} onChange={() => undefined} readOnly />
           <SelectField label="Player of match" value={form.player_of_match_id} onChange={(value) => update("player_of_match_id", value)}>
@@ -414,10 +458,16 @@ export function MatchEntryForm({ teams, venues, players, onSubmitted }: Props) {
             `Venue: ${venues.find((venue) => venue.id === form.venue_id)?.venue_name || "Select a venue"}`,
           ]} />
           <SummaryBlock title="Result summary" lines={[
-            `Winner: ${selectedTeamName(form.winner_id) || "Select winner"}`,
+            form.result_type === "no_result"
+              ? "Result: No result"
+              : `Winner: ${selectedTeamName(form.winner_id) || "Select winner"}`,
             `Toss: ${selectedTeamName(form.toss_winner_id) || "Select toss winner"} (${form.toss_decision})`,
-            `Scoreline: ${form.first_innings_score}-${form.first_innings_wickets} and ${form.second_innings_score}-${form.second_innings_wickets}`,
-            `Margin: ${derivedOutcome?.result_type === "runs" ? `${derivedOutcome.margin_runs} runs` : `${derivedOutcome?.margin_wickets ?? 0} wickets`}`,
+            form.result_type === "no_result"
+              ? "Scoreline: Not recorded"
+              : `Scoreline: ${form.first_innings_score}-${form.first_innings_wickets} and ${form.second_innings_score}-${form.second_innings_wickets}`,
+            form.result_type === "no_result"
+              ? "Margin: Shared point(s)"
+              : `Margin: ${derivedOutcome?.result_type === "runs" ? `${derivedOutcome.margin_runs} runs` : `${derivedOutcome?.margin_wickets ?? 0} wickets`}`,
           ]} />
         </div>
       )}

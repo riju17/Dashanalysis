@@ -77,6 +77,110 @@ class AnalyticsResilienceTests(unittest.TestCase):
         self.assertEqual(fake_client.table_calls, 1)
         self.assertEqual(fake_client._table.execute_calls, 1)
 
+    def test_dashboard_summary_includes_dismissal_breakdown(self):
+        alpha = store.insert(
+            "teams",
+            {
+                "team_name": "Alpha",
+                "short_name": "ALP",
+                "primary_color": "#111111",
+                "secondary_color": "#222222",
+                "accent_color": "#333333",
+                "logo_url": None,
+            },
+        )
+        beta = store.insert(
+            "teams",
+            {
+                "team_name": "Beta",
+                "short_name": "BET",
+                "primary_color": "#444444",
+                "secondary_color": "#555555",
+                "accent_color": "#666666",
+                "logo_url": None,
+            },
+        )
+        venue = store.insert(
+            "venues",
+            {
+                "venue_name": "Holkar Stadium",
+                "city": "Indore",
+                "country": "India",
+            },
+        )
+        player = store.insert(
+            "players",
+            {
+                "player_name": "Dismissal Tester",
+                "team_id": alpha["id"],
+                "role": "Batter",
+                "batting_style": "Right-hand bat",
+                "bowling_style": "Right-arm medium",
+            },
+        )
+        store.insert(
+            "matches",
+            {
+                "id": "match-dashboard-1",
+                "match_date": "2026-06-14",
+                "season": "2026",
+                "tournament": "MPt20",
+                "match_number": 23,
+                "team_a_id": alpha["id"],
+                "team_b_id": beta["id"],
+                "venue_id": venue["id"],
+            },
+        )
+        for index, dismissal in enumerate(
+            [
+                "b Spinner",
+                "c Keeper b Spinner",
+                "lbw b Spinner",
+                "run out (direct hit)",
+                "stumped b Spinner",
+                "hit wicket",
+                "not out",
+            ],
+            start=1,
+        ):
+            store.insert(
+                "player_match_stats",
+                {
+                    "id": f"stat-dashboard-{index}",
+                    "match_id": "match-dashboard-1",
+                    "player_id": player["id"],
+                    "team_id": alpha["id"],
+                    "batting_position": 3,
+                    "dismissal": dismissal,
+                    "runs": 10,
+                    "balls": 8,
+                    "fours": 1,
+                    "sixes": 0,
+                    "strike_rate": 125.0,
+                    "overs": 0.0,
+                    "maidens": 0,
+                    "runs_conceded": 0,
+                    "wickets": 0,
+                    "dot_balls": 0,
+                    "economy": 0.0,
+                    "catches": 0,
+                    "runouts": 0,
+                    "stumpings": 0,
+                },
+            )
+
+        payload = analytics_service.dashboard_summary()
+        dismissal_totals = payload["dismissal_totals"]
+
+        self.assertEqual(dismissal_totals["total"], 6)
+        self.assertEqual(dismissal_totals["bowled"], 1)
+        self.assertEqual(dismissal_totals["caught"], 1)
+        self.assertEqual(dismissal_totals["lbw"], 1)
+        self.assertEqual(dismissal_totals["run_out"], 1)
+        self.assertEqual(dismissal_totals["stumping"], 1)
+        self.assertEqual(dismissal_totals["hit_wicket"], 1)
+        self.assertEqual(dismissal_totals["other"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

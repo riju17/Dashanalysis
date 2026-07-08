@@ -126,6 +126,11 @@ with team_matches as (
     t.id as team_id,
     t.team_name,
     m.*,
+    case
+      when m.id is not null
+       and lower(coalesce(m.result_type, '')) not in ('abandoned', 'canceled', 'cancelled', 'no result', 'no result rain', 'no result unforeseen', 'no result due to rain', 'no result due to unforeseen reason', 'no result/no result', 'no_result', 'nr', 'rain', 'washed out', 'washout')
+      then 1 else 0
+    end as completed_flag,
     case when m.winner_id = t.id then 1 else 0 end as win_flag,
     case when m.loser_id = t.id then 1 else 0 end as loss_flag,
     case when m.bat_first_team_id = t.id then 1 else 0 end as bat_first_flag,
@@ -141,40 +146,53 @@ select
   team_id,
   team_name,
   count(id) filter (where id is not null) as matches_played,
-  count(id) filter (where win_flag = 1) as wins,
-  count(id) filter (where loss_flag = 1) as losses,
-  round((count(id) filter (where win_flag = 1) * 100.0) / nullif(count(id) filter (where id is not null), 0), 2) as win_percentage,
-  count(id) filter (where bat_first_flag = 1) as bat_first_matches,
-  count(id) filter (where bat_first_win_flag = 1) as bat_first_wins,
-  round((count(id) filter (where bat_first_win_flag = 1) * 100.0) / nullif(count(id) filter (where bat_first_flag = 1), 0), 2) as bat_first_win_percentage,
-  count(id) filter (where chase_flag = 1) as chase_matches,
-  count(id) filter (where chase_win_flag = 1) as chase_wins,
-  round((count(id) filter (where chase_win_flag = 1) * 100.0) / nullif(count(id) filter (where chase_flag = 1), 0), 2) as chase_win_percentage,
-  count(id) filter (where toss_win_flag = 1) as toss_wins,
-  count(id) filter (where wins_after_toss_flag = 1) as wins_after_toss,
-  round((count(id) filter (where wins_after_toss_flag = 1) * 100.0) / nullif(count(id) filter (where toss_win_flag = 1), 0), 2) as toss_conversion_percentage,
-  round(avg(first_innings_score) filter (where bat_first_flag = 1), 2) as average_score_batting_first,
-  round(avg(second_innings_score) filter (where chase_flag = 1), 2) as average_score_chasing
+  count(id) filter (where win_flag = 1 and completed_flag = 1) as wins,
+  count(id) filter (where loss_flag = 1 and completed_flag = 1) as losses,
+  count(id) filter (where completed_flag = 0 and id is not null) as draws,
+  round((count(id) filter (where win_flag = 1 and completed_flag = 1) * 100.0) / nullif(count(id) filter (where completed_flag = 1), 0), 2) as win_percentage,
+  count(id) filter (where bat_first_flag = 1 and completed_flag = 1) as bat_first_matches,
+  count(id) filter (where bat_first_win_flag = 1 and completed_flag = 1) as bat_first_wins,
+  round((count(id) filter (where bat_first_win_flag = 1 and completed_flag = 1) * 100.0) / nullif(count(id) filter (where bat_first_flag = 1 and completed_flag = 1), 0), 2) as bat_first_win_percentage,
+  count(id) filter (where chase_flag = 1 and completed_flag = 1) as chase_matches,
+  count(id) filter (where chase_win_flag = 1 and completed_flag = 1) as chase_wins,
+  round((count(id) filter (where chase_win_flag = 1 and completed_flag = 1) * 100.0) / nullif(count(id) filter (where chase_flag = 1 and completed_flag = 1), 0), 2) as chase_win_percentage,
+  count(id) filter (where toss_win_flag = 1 and completed_flag = 1) as toss_wins,
+  count(id) filter (where wins_after_toss_flag = 1 and completed_flag = 1) as wins_after_toss,
+  round((count(id) filter (where wins_after_toss_flag = 1 and completed_flag = 1) * 100.0) / nullif(count(id) filter (where toss_win_flag = 1 and completed_flag = 1), 0), 2) as toss_conversion_percentage,
+  round(avg(first_innings_score) filter (where bat_first_flag = 1 and completed_flag = 1), 2) as average_score_batting_first,
+  round(avg(second_innings_score) filter (where chase_flag = 1 and completed_flag = 1), 2) as average_score_chasing
 from team_matches
 group by team_id, team_name;
 
 create or replace view venue_summary_view as
+with venue_matches as (
+  select
+    v.id as venue_id,
+    v.venue_name,
+    m.*,
+    case
+      when m.id is not null
+       and lower(coalesce(m.result_type, '')) not in ('abandoned', 'canceled', 'cancelled', 'no result', 'no result rain', 'no result unforeseen', 'no result due to rain', 'no result due to unforeseen reason', 'no result/no result', 'no_result', 'nr', 'rain', 'washed out', 'washout')
+      then 1 else 0
+    end as completed_flag
+  from venues v
+  left join matches m on m.venue_id = v.id
+)
 select
-  v.id as venue_id,
-  v.venue_name,
-  count(m.id) as total_matches,
-  round(avg(m.first_innings_score), 2) as average_first_innings_score,
-  round(avg(m.second_innings_score), 2) as average_second_innings_score,
-  round((count(m.id) filter (where m.winner_id = m.bat_first_team_id) * 100.0) / nullif(count(m.id), 0), 2) as bat_first_win_percentage,
-  round((count(m.id) filter (where m.winner_id <> m.bat_first_team_id) * 100.0) / nullif(count(m.id), 0), 2) as chase_win_percentage,
-  max(m.first_innings_score) as highest_score,
-  max(m.second_innings_score) filter (where m.winner_id <> m.bat_first_team_id) as highest_successful_chase,
-  min(m.first_innings_score) filter (where m.winner_id = m.bat_first_team_id) as lowest_defended_score,
-  round(avg(m.first_innings_score) + 10, 2) as par_score,
-  round(avg(m.first_innings_score) + 20, 2) as safe_score
-from venues v
-left join matches m on m.venue_id = v.id
-group by v.id, v.venue_name;
+  venue_id,
+  venue_name,
+  count(id) as total_matches,
+  round(avg(first_innings_score) filter (where completed_flag = 1), 2) as average_first_innings_score,
+  round(avg(second_innings_score) filter (where completed_flag = 1), 2) as average_second_innings_score,
+  round((count(id) filter (where winner_id = bat_first_team_id and completed_flag = 1) * 100.0) / nullif(count(id) filter (where completed_flag = 1), 0), 2) as bat_first_win_percentage,
+  round((count(id) filter (where winner_id <> bat_first_team_id and winner_id is not null and completed_flag = 1) * 100.0) / nullif(count(id) filter (where completed_flag = 1), 0), 2) as chase_win_percentage,
+  max(first_innings_score) filter (where completed_flag = 1) as highest_score,
+  max(second_innings_score) filter (where winner_id <> bat_first_team_id and winner_id is not null and completed_flag = 1) as highest_successful_chase,
+  min(first_innings_score) filter (where winner_id = bat_first_team_id and completed_flag = 1) as lowest_defended_score,
+  round(avg(first_innings_score) filter (where completed_flag = 1) + 10, 2) as par_score,
+  round(avg(first_innings_score) filter (where completed_flag = 1) + 20, 2) as safe_score
+from venue_matches
+group by venue_id, venue_name;
 
 create or replace view player_summary_view as
 select
@@ -185,7 +203,14 @@ select
   sum(ps.runs) as total_runs,
   sum(ps.balls) as total_balls,
   round((sum(ps.runs) * 100.0) / nullif(sum(ps.balls), 0), 2) as batting_strike_rate,
-  round((sum(ps.runs) * 1.0) / nullif(count(ps.id), 0), 2) as average_runs_per_match,
+  coalesce(round(
+    (sum(ps.runs) * 1.0)
+    / nullif(
+        count(ps.id) - count(*) filter (where lower(coalesce(ps.dismissal, '')) like '%not out%'),
+        0
+      ),
+    2
+  ), 0) as average_runs_per_match,
   sum(ps.fours) as fours,
   sum(ps.sixes) as sixes,
   round((sum(ps.fours) + sum(ps.sixes)) * 100.0 / nullif(sum(ps.balls), 0), 2) as boundary_percentage,
@@ -202,28 +227,51 @@ left join player_match_stats ps on ps.player_id = p.id
 group by p.id, p.player_name, p.team_id;
 
 create or replace view toss_summary_view as
+with toss_matches as (
+  select
+    t.id as team_id,
+    t.team_name,
+    m.*,
+    case
+      when m.id is not null
+       and lower(coalesce(m.result_type, '')) not in ('abandoned', 'canceled', 'cancelled', 'no result', 'no result rain', 'no result unforeseen', 'no result due to rain', 'no result due to unforeseen reason', 'no result/no result', 'no_result', 'nr', 'rain', 'washed out', 'washout')
+      then 1 else 0
+    end as completed_flag
+  from teams t
+  left join matches m on m.toss_winner_id = t.id
+)
 select
-  t.id as team_id,
-  t.team_name,
-  count(m.id) filter (where m.toss_winner_id = t.id) as toss_wins,
-  count(m.id) filter (where m.toss_winner_id = t.id and m.winner_id = t.id) as wins_after_toss,
-  round((count(m.id) filter (where m.toss_winner_id = t.id and m.winner_id = t.id) * 100.0) / nullif(count(m.id) filter (where m.toss_winner_id = t.id), 0), 2) as toss_conversion_percentage,
-  round((count(m.id) filter (where m.toss_winner_id = m.winner_id) * 100.0) / nullif(count(m.id), 0), 2) as toss_winner_match_win_percentage,
-  round((count(m.id) filter (where m.toss_decision = 'bat' and m.winner_id = m.toss_winner_id) * 100.0) / nullif(count(m.id) filter (where m.toss_decision = 'bat'), 0), 2) as bat_decision_success_percentage,
-  round((count(m.id) filter (where m.toss_decision = 'bowl' and m.winner_id = m.toss_winner_id) * 100.0) / nullif(count(m.id) filter (where m.toss_decision = 'bowl'), 0), 2) as bowl_decision_success_percentage
-from teams t
-left join matches m on m.toss_winner_id = t.id
-group by t.id, t.team_name;
+  team_id,
+  team_name,
+  count(id) filter (where toss_winner_id = team_id and completed_flag = 1) as toss_wins,
+  count(id) filter (where toss_winner_id = team_id and winner_id = team_id and completed_flag = 1) as wins_after_toss,
+  round((count(id) filter (where toss_winner_id = team_id and winner_id = team_id and completed_flag = 1) * 100.0) / nullif(count(id) filter (where toss_winner_id = team_id and completed_flag = 1), 0), 2) as toss_conversion_percentage,
+  round((count(id) filter (where toss_winner_id = winner_id and completed_flag = 1) * 100.0) / nullif(count(id) filter (where completed_flag = 1), 0), 2) as toss_winner_match_win_percentage,
+  round((count(id) filter (where toss_decision = 'bat' and winner_id = toss_winner_id and completed_flag = 1) * 100.0) / nullif(count(id) filter (where toss_decision = 'bat' and completed_flag = 1), 0), 2) as bat_decision_success_percentage,
+  round((count(id) filter (where toss_decision = 'bowl' and winner_id = toss_winner_id and completed_flag = 1) * 100.0) / nullif(count(id) filter (where toss_decision = 'bowl' and completed_flag = 1), 0), 2) as bowl_decision_success_percentage
+from toss_matches
+group by team_id, team_name;
 
 create or replace view head_to_head_view as
+with h2h_matches as (
+  select
+    least(m.team_a_id, m.team_b_id) as team_low_id,
+    greatest(m.team_a_id, m.team_b_id) as team_high_id,
+    m.*,
+    case
+      when lower(coalesce(m.result_type, '')) not in ('abandoned', 'canceled', 'cancelled', 'no result', 'no result rain', 'no result unforeseen', 'no result due to rain', 'no result due to unforeseen reason', 'no result/no result', 'no_result', 'nr', 'rain', 'washed out', 'washout')
+      then 1 else 0
+    end as completed_flag
+  from matches m
+)
 select
-  least(m.team_a_id, m.team_b_id) as team_low_id,
-  greatest(m.team_a_id, m.team_b_id) as team_high_id,
+  team_low_id,
+  team_high_id,
   count(*) as matches_played,
-  count(*) filter (where m.winner_id = least(m.team_a_id, m.team_b_id)) as low_team_wins,
-  count(*) filter (where m.winner_id = greatest(m.team_a_id, m.team_b_id)) as high_team_wins,
-  round((count(*) filter (where m.winner_id = least(m.team_a_id, m.team_b_id)) * 100.0) / nullif(count(*), 0), 2) as low_team_win_percentage,
-  round((count(*) filter (where m.winner_id = greatest(m.team_a_id, m.team_b_id)) * 100.0) / nullif(count(*), 0), 2) as high_team_win_percentage,
-  round(avg(m.first_innings_score), 2) as average_first_innings_score
-from matches m
-group by least(m.team_a_id, m.team_b_id), greatest(m.team_a_id, m.team_b_id);
+  count(*) filter (where winner_id = team_low_id and completed_flag = 1) as low_team_wins,
+  count(*) filter (where winner_id = team_high_id and completed_flag = 1) as high_team_wins,
+  round((count(*) filter (where winner_id = team_low_id and completed_flag = 1) * 100.0) / nullif(count(*) filter (where completed_flag = 1), 0), 2) as low_team_win_percentage,
+  round((count(*) filter (where winner_id = team_high_id and completed_flag = 1) * 100.0) / nullif(count(*) filter (where completed_flag = 1), 0), 2) as high_team_win_percentage,
+  round(avg(first_innings_score) filter (where completed_flag = 1), 2) as average_first_innings_score
+from h2h_matches
+group by team_low_id, team_high_id;

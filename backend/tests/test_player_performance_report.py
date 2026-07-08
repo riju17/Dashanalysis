@@ -740,6 +740,16 @@ class PlayerPerformanceReportTests(unittest.TestCase):
         self.assertEqual(right_arm_off_spin_report["rows"][0]["player_name"], "Right Arm Off Spinner")
         self.assertEqual(right_arm_off_spin_report["rows"][0]["bowling_style_code"], "RAOS")
 
+        right_arm_medium_fast_report = analytics_service.player_performance_report(
+            mode="bowling",
+            style="Right arm medium fast",
+            venue_id=str(holkar["id"]),
+            include_venue=True,
+        )
+        self.assertEqual(len(right_arm_medium_fast_report["rows"]), 1)
+        self.assertEqual(right_arm_medium_fast_report["rows"][0]["player_name"], "Fast Bowler")
+        self.assertEqual(right_arm_medium_fast_report["rows"][0]["bowling_style_code"], "RAMF")
+
         cm_report = analytics_service.player_performance_report(
             mode="bowling",
             style="CM",
@@ -1572,6 +1582,76 @@ class PlayerPerformanceReportTests(unittest.TestCase):
         self.assertEqual(standings[1]["team_name"], "Beta")
         self.assertEqual(standings[1]["nrr"], "-1.3956")
 
+    def test_standings_counts_draws_for_no_result_matches(self):
+        alpha = store.insert(
+            "teams",
+            {
+                "team_name": "Alpha",
+                "short_name": "ALP",
+                "primary_color": "#111111",
+                "secondary_color": "#222222",
+                "accent_color": "#333333",
+                "logo_url": None,
+            },
+        )
+        beta = store.insert(
+            "teams",
+            {
+                "team_name": "Beta",
+                "short_name": "BET",
+                "primary_color": "#444444",
+                "secondary_color": "#555555",
+                "accent_color": "#666666",
+                "logo_url": None,
+            },
+        )
+        holkar = store.insert(
+            "venues",
+            {
+                "venue_name": "Holkar Stadium",
+                "city": "Indore",
+                "country": "India",
+            },
+        )
+        store.insert(
+            "matches",
+            {
+                "id": "match-1",
+                "match_date": "2026-06-12",
+                "season": "2026",
+                "tournament": "MPt20",
+                "match_number": 17,
+                "team_a_id": alpha["id"],
+                "team_b_id": beta["id"],
+                "venue_id": holkar["id"],
+                "bat_first_team_id": None,
+                "bowl_first_team_id": None,
+                "first_innings_score": None,
+                "first_innings_wickets": None,
+                "first_innings_overs": None,
+                "second_innings_score": None,
+                "second_innings_wickets": None,
+                "second_innings_overs": None,
+                "winner_id": None,
+                "loser_id": None,
+                "result_type": "no_result",
+                "margin_runs": None,
+                "margin_wickets": None,
+            },
+        )
+
+        standings = analytics_service.standings()
+        alpha_row = next(row for row in standings if row["team_name"] == "Alpha")
+        beta_row = next(row for row in standings if row["team_name"] == "Beta")
+
+        self.assertEqual(alpha_row["played"], 1)
+        self.assertEqual(alpha_row["wins"], 0)
+        self.assertEqual(alpha_row["losses"], 0)
+        self.assertEqual(alpha_row["draws"], 1)
+        self.assertEqual(alpha_row["points"], 1)
+        self.assertEqual(beta_row["draws"], 1)
+        self.assertEqual(beta_row["points"], 1)
+
     def test_player_summary_includes_bowling_runs_and_dot_balls(self):
         alpha = store.insert(
             "teams",
@@ -1716,6 +1796,100 @@ class PlayerPerformanceReportTests(unittest.TestCase):
         self.assertEqual(match_row["wickets"], 3)
         self.assertEqual(match_row["catches"], 1)
         self.assertEqual(match_row["dismissal"], "c Keeper b Spinner")
+
+    def test_player_summary_batting_average_uses_dismissals(self):
+        alpha = store.insert(
+            "teams",
+            {
+                "team_name": "Alpha",
+                "short_name": "ALP",
+                "primary_color": "#111111",
+                "secondary_color": "#222222",
+                "accent_color": "#333333",
+                "logo_url": None,
+            },
+        )
+        beta = store.insert(
+            "teams",
+            {
+                "team_name": "Beta",
+                "short_name": "BET",
+                "primary_color": "#444444",
+                "secondary_color": "#555555",
+                "accent_color": "#666666",
+                "logo_url": None,
+            },
+        )
+        holkar = store.insert(
+            "venues",
+            {
+                "venue_name": "Holkar Stadium",
+                "city": "Indore",
+                "country": "India",
+            },
+        )
+        player = store.insert(
+            "players",
+            {
+                "player_name": "Average Tester",
+                "team_id": alpha["id"],
+                "role": "Batter",
+                "batting_style": "Right-hand bat",
+                "bowling_style": "Right-arm medium",
+            },
+        )
+        for index, (dismissal, runs) in enumerate(
+            [
+                ("not out", 52),
+                ("c Keeper b Spinner", 18),
+                ("lbw b Spinner", 20),
+            ],
+            start=1,
+        ):
+            match_id = f"match-batting-average-{index}"
+            store.insert(
+                "matches",
+                {
+                    "id": match_id,
+                    "match_date": f"2026-06-{10 + index:02d}",
+                    "season": "2026",
+                    "tournament": "MPt20",
+                    "match_number": 20 + index,
+                    "team_a_id": alpha["id"],
+                    "team_b_id": beta["id"],
+                    "venue_id": holkar["id"],
+                },
+            )
+            store.insert(
+                "player_match_stats",
+                {
+                    "id": f"stat-batting-average-{index}",
+                    "match_id": match_id,
+                    "player_id": player["id"],
+                    "team_id": alpha["id"],
+                    "batting_position": 3,
+                    "dismissal": dismissal,
+                    "runs": runs,
+                    "balls": 30 - (index * 2),
+                    "fours": 0,
+                    "sixes": 0,
+                    "strike_rate": round((runs / (30 - (index * 2))) * 100, 2),
+                    "overs": 0.0,
+                    "maidens": 0,
+                    "runs_conceded": 0,
+                    "wickets": 0,
+                    "dot_balls": 0,
+                    "economy": 0.0,
+                    "catches": 0,
+                    "runouts": 0,
+                    "stumpings": 0,
+                },
+            )
+
+        summary = analytics_service.player_summary(str(player["id"]))
+
+        self.assertEqual(summary["batting"]["total_runs"], 90)
+        self.assertEqual(summary["batting"]["average_runs_per_match"], 45.0)
 
 
 if __name__ == "__main__":

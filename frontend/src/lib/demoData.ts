@@ -101,6 +101,16 @@ export const demoDashboard: DashboardData = {
   bat_first_win_percentage: 0,
   toss_conversion_percentage: 0,
   highest_score: 0,
+  dismissal_totals: {
+    total: 0,
+    bowled: 0,
+    stumping: 0,
+    caught: 0,
+    lbw: 0,
+    run_out: 0,
+    hit_wicket: 0,
+    other: 0,
+  },
   top_run_scorers: [],
   top_wicket_takers: [],
   top_four_hitters: [],
@@ -252,6 +262,7 @@ export type StandingRow = {
   played: number;
   wins: number;
   losses: number;
+  draws: number;
   points: number;
 };
 

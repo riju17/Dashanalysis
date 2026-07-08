@@ -21,6 +21,64 @@ def percentage(part: float, whole: float) -> float:
     return safe_divide(part * 100.0, whole, 0.0)
 
 
+def is_not_out_dismissal(dismissal: Optional[str]) -> bool:
+    normalized = " ".join(str(dismissal or "").split()).casefold()
+    return "not out" in normalized
+
+
+def dismissal_category(dismissal: Optional[str]) -> Optional[str]:
+    normalized = " ".join(str(dismissal or "").split()).casefold()
+    if not normalized or "not out" in normalized:
+        return None
+    if "run out" in normalized:
+        return "run_out"
+    if "stump" in normalized:
+        return "stumping"
+    if "hit wicket" in normalized:
+        return "hit_wicket"
+    if "lbw" in normalized:
+        return "lbw"
+    if (
+        "caught and bowled" in normalized
+        or normalized.startswith("c ")
+        or normalized.startswith("c&b")
+        or normalized.startswith("c & b")
+        or normalized.startswith("c and b")
+        or "catch" in normalized
+    ):
+        return "caught"
+    if normalized.startswith("b ") or normalized == "b" or "bowled" in normalized:
+        return "bowled"
+    return "other"
+
+
+def batting_average(total_runs: float, dismissals: int) -> float:
+    return safe_divide(total_runs, dismissals, 0.0)
+
+
+NO_RESULT_RESULT_TYPES = {
+    "abandoned",
+    "canceled",
+    "cancelled",
+    "no result",
+    "no result rain",
+    "no result unforeseen",
+    "no result due to rain",
+    "no result due to unforeseen reason",
+    "no result/no result",
+    "no_result",
+    "nr",
+    "rain",
+    "washed out",
+    "washout",
+}
+
+
+def is_no_result_result_type(result_type: Optional[str]) -> bool:
+    normalized = " ".join(str(result_type or "").replace("_", " ").replace("-", " ").split()).casefold()
+    return normalized in NO_RESULT_RESULT_TYPES
+
+
 def batting_impact(runs: float, strike_rate: float, fours: int, sixes: int) -> float:
     return runs + (strike_rate * 0.2) + (fours * 2) + (sixes * 3)
 
@@ -73,6 +131,15 @@ def derive_match_result(
     current_margin_runs: Optional[int] = None,
     current_margin_wickets: Optional[int] = None,
 ) -> Dict[str, Union[int, str, None]]:
+    if is_no_result_result_type(current_result_type):
+        return {
+            "result_type": current_result_type,
+            "margin_runs": None,
+            "margin_wickets": None,
+            "winner_id": None,
+            "loser_id": None,
+        }
+
     if first_innings_score is None or second_innings_score is None:
         return {
             "result_type": current_result_type,

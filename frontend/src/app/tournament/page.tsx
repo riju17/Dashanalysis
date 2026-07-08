@@ -58,6 +58,7 @@ export default function TournamentPage() {
                     <th className="px-3 py-2">Played</th>
                     <th className="px-3 py-2">Wins</th>
                     <th className="px-3 py-2">Losses</th>
+                    <th className="px-3 py-2">Draws</th>
                     <th className="px-3 py-2">Points</th>
                   </tr>
                 </thead>
@@ -68,6 +69,7 @@ export default function TournamentPage() {
                       <td className="px-3 py-3 text-slate-300">{row.played}</td>
                       <td className="px-3 py-3 text-slate-300">{row.wins}</td>
                       <td className="px-3 py-3 text-slate-300">{row.losses}</td>
+                      <td className="px-3 py-3 text-slate-300">{row.draws}</td>
                       <td className="px-3 py-3 text-slate-300">{row.points}</td>
                     </tr>
                   ))}

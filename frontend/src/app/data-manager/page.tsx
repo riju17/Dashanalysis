@@ -177,7 +177,7 @@ function ThemedMatchCard({
           </p>
           <h3 className="mt-1 text-lg font-semibold text-white">{match.tournament}</h3>
           <p className="mt-1 text-sm text-white/68">
-            {match.match_date} • Score {match.first_innings_score}-{match.second_innings_score} • {match.notes}
+            {match.match_date} • {match.result_type === "no_result" ? "No result" : `Score ${match.first_innings_score ?? "—"}-${match.second_innings_score ?? "—"}`} • {match.notes}
           </p>
           <div className="mt-3 flex flex-wrap items-center gap-2 text-[10px] uppercase tracking-[0.22em] text-white/55">
             <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-1">{teamA?.team_name || "Team A"}</span>

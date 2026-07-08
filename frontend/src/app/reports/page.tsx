@@ -132,6 +132,7 @@ export default function ReportsPage() {
       { label: "All spinners", value: "" },
       { label: "CM", value: "CM" },
       { label: "Right arm off spin", value: "Right arm off spin" },
+      { label: "Right arm medium fast", value: "Right arm medium fast" },
       { label: "Right arm leg spin", value: "Right arm leg spin" },
       { label: "Left arm spin", value: "Left arm spin" },
     ],
@@ -410,7 +411,8 @@ export default function ReportsPage() {
             </div>
             {selectedMatch && (
               <p className="mt-4 text-sm text-slate-400">
-                Selected match: {selectedMatch.tournament} • {selectedMatch.match_date} • {selectedMatch.first_innings_score}-{selectedMatch.second_innings_score}
+                Selected match:{" "}
+                {selectedMatch.tournament} • {selectedMatch.match_date} • {selectedMatch.result_type === "no_result" ? "No result" : `${selectedMatch.first_innings_score ?? "—"}-${selectedMatch.second_innings_score ?? "—"}`}
               </p>
             )}
           </GlassCard>

@@ -100,6 +100,7 @@ export default function TeamsPage() {
                   const opponentName = teamLookup.get(opponentId) || "Unknown opponent";
                   const teamScore = match.bat_first_team_id === selectedTeamId ? match.first_innings_score : match.second_innings_score;
                   const opponentScore = match.bat_first_team_id === selectedTeamId ? match.second_innings_score : match.first_innings_score;
+                  const scoreLine = match.result_type === "no_result" ? "NR" : `${teamScore ?? 0}-${opponentScore ?? 0}`;
 
                   return (
                     <Link
@@ -122,9 +123,7 @@ export default function TeamsPage() {
                           {isWin ? "Won" : "Lost"} • {match.tournament} • {match.match_date}
                         </p>
                       </div>
-                      <p className="text-right text-sm font-semibold text-white">
-                        {teamScore ?? 0}-{opponentScore ?? 0}
-                      </p>
+                      <p className="text-right text-sm font-semibold text-white">{scoreLine}</p>
                     </Link>
                   );
                 })}
