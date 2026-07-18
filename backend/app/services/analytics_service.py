@@ -252,6 +252,14 @@ def _unique_match_ids(rows: list[dict[str, Any]]) -> list[str]:
     return list(dict.fromkeys(match_ids))
 
 
+def _normalize_identity(value: Any) -> str:
+    return " ".join(str(value or "").split()).casefold()
+
+
+def _player_identity_key(team_id: Any, player_name: Any) -> tuple[str, str]:
+    return str(team_id), _normalize_identity(player_name)
+
+
 def _is_no_result_match(match: dict[str, Any]) -> bool:
     if is_no_result_result_type(match.get("result_type")):
         return True
@@ -286,7 +294,69 @@ def _matches_played_from_rows(rows: list[dict[str, Any]]) -> int:
     return len(_unique_match_ids(rows))
 
 
-def _dismissal_totals(rows: list[dict[str, Any]]) -> dict[str, int]:
+def _dismissal_lookup_from_imports(
+    imports: list[dict[str, Any]],
+    matches: list[dict[str, Any]],
+    teams: list[dict[str, Any]],
+    players: list[dict[str, Any]],
+) -> dict[tuple[str, str], str]:
+    match_lookup = {str(match.get("id")): match for match in matches}
+    match_number_lookup = {
+        int(match.get("match_number", 0) or 0): match
+        for match in matches
+        if int(match.get("match_number", 0) or 0) > 0
+    }
+    team_lookup = {str(team.get("id")): team for team in teams}
+    player_lookup = {
+        (str(player.get("team_id")), _normalize_identity(player.get("player_name"))): str(player.get("id"))
+        for player in players
+    }
+
+    fallback: dict[tuple[str, str], str] = {}
+
+    for import_record in imports:
+        parsed_json = import_record.get("parsed_json") or {}
+        import_match_id = str(import_record.get("match_id") or "")
+        match = match_lookup.get(import_match_id)
+        if not match:
+            import_match_number = parsed_json.get("match_details", {}).get("match_number")
+            if import_match_number is not None:
+                try:
+                    match = match_number_lookup.get(int(import_match_number))
+                except (TypeError, ValueError):
+                    match = None
+        if not match:
+            continue
+
+        match_team_name_to_id = {
+            _normalize_identity(team_lookup.get(str(match.get("team_a_id")), {}).get("team_name")): str(match.get("team_a_id")),
+            _normalize_identity(team_lookup.get(str(match.get("team_b_id")), {}).get("team_name")): str(match.get("team_b_id")),
+        }
+
+        for innings_row in parsed_json.get("innings", []):
+            team_id = match_team_name_to_id.get(_normalize_identity(innings_row.get("team_name")))
+            if not team_id:
+                continue
+
+            for batting_row in innings_row.get("batting", []):
+                dismissal = (batting_row.get("dismissal") or "").strip()
+                if not dismissal:
+                    continue
+
+                player_name = batting_row.get("player_name", "")
+                player_id = player_lookup.get((team_id, _normalize_identity(player_name)))
+                if not player_id:
+                    continue
+
+                fallback[(str(match.get("id")), player_id)] = dismissal
+
+    return fallback
+
+
+def _dismissal_totals(
+    rows: list[dict[str, Any]],
+    fallback_dismissals: dict[tuple[str, str], str] | None = None,
+) -> dict[str, int]:
     totals = {
         "total": 0,
         "bowled": 0,
@@ -298,7 +368,11 @@ def _dismissal_totals(rows: list[dict[str, Any]]) -> dict[str, int]:
         "other": 0,
     }
     for row in rows:
-        category = dismissal_category(row.get("dismissal"))
+        dismissal = row.get("dismissal")
+        if not dismissal and fallback_dismissals:
+            dismissal = fallback_dismissals.get((str(row.get("match_id")), str(row.get("player_id"))))
+
+        category = dismissal_category(dismissal)
         if category is None:
             continue
         totals["total"] += 1
@@ -556,10 +630,11 @@ class AnalyticsService:
         return pd.DataFrame(stats) if stats else pd.DataFrame(columns=["id"])
 
     def dashboard_summary(self, context: dict[str, list[dict[str, Any]]] | None = None) -> dict[str, Any]:
-        context = self._context(context, "teams", "venues", "players", "matches", "player_match_stats")
+        context = self._context(context, "teams", "venues", "players", "matches", "player_match_stats", "match_imports")
         matches = self._matches(context)
         teams = self._teams(context)
         players = self._players(context)
+        imports = self._rows(context, "match_imports")
         stats_rows = self._stats(context)
         stats_df = pd.DataFrame(stats_rows) if stats_rows else pd.DataFrame(columns=["id"])
         matches_df = pd.DataFrame(matches) if matches else pd.DataFrame(columns=["id"])
@@ -576,7 +651,6 @@ class AnalyticsService:
             total_fours = int(stats_df["fours"].sum()) if not stats_df.empty else 0
             total_sixes = int(stats_df["sixes"].sum()) if not stats_df.empty else 0
             total_wickets = int(stats_df["wickets"].sum()) if not stats_df.empty else 0
-            dismissal_totals = _dismissal_totals(stats_rows)
             first_scores = _first_innings_scores(completed_matches)
             average_first_innings_score = round(sum(first_scores) / len(first_scores), 2) if first_scores else 0.0
             chase_wins = [m for m in completed_matches if m.get("winner_id") and str(m.get("winner_id")) != str(m.get("bat_first_team_id"))]
@@ -608,7 +682,6 @@ class AnalyticsService:
                     "bat_first_win_percentage": bat_first_win_percentage,
                     "toss_conversion_percentage": toss_conversion_percentage,
                     "highest_score": highest_score,
-                    "dismissal_totals": dismissal_totals,
                 }
             )
             response["summary_points"] = [
@@ -622,6 +695,8 @@ class AnalyticsService:
 
         try:
             player_lookup = self._player_lookup(context)
+            fallback_dismissals = _dismissal_lookup_from_imports(imports, matches, teams, players)
+            response["dismissal_totals"] = _dismissal_totals(stats_rows, fallback_dismissals)
             team_win_percentage_chart = []
             for team in teams:
                 try:

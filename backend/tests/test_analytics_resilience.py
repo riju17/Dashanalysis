@@ -108,16 +108,27 @@ class AnalyticsResilienceTests(unittest.TestCase):
                 "country": "India",
             },
         )
-        player = store.insert(
+        batter_one = store.insert(
             "players",
             {
-                "player_name": "Dismissal Tester",
+                "player_name": "Dismissal Tester One",
                 "team_id": alpha["id"],
                 "role": "Batter",
                 "batting_style": "Right-hand bat",
                 "bowling_style": "Right-arm medium",
             },
         )
+        batter_two = store.insert(
+            "players",
+            {
+                "player_name": "Dismissal Tester Two",
+                "team_id": alpha["id"],
+                "role": "Batter",
+                "batting_style": "Right-hand bat",
+                "bowling_style": "Right-arm medium",
+            },
+        )
+        player = batter_one
         store.insert(
             "matches",
             {
@@ -179,6 +190,130 @@ class AnalyticsResilienceTests(unittest.TestCase):
         self.assertEqual(dismissal_totals["run_out"], 1)
         self.assertEqual(dismissal_totals["stumping"], 1)
         self.assertEqual(dismissal_totals["hit_wicket"], 1)
+        self.assertEqual(dismissal_totals["other"], 0)
+
+    def test_dashboard_summary_falls_back_to_import_dismissals(self):
+        alpha = store.insert(
+            "teams",
+            {
+                "team_name": "Alpha",
+                "short_name": "ALP",
+                "primary_color": "#111111",
+                "secondary_color": "#222222",
+                "accent_color": "#333333",
+                "logo_url": None,
+            },
+        )
+        beta = store.insert(
+            "teams",
+            {
+                "team_name": "Beta",
+                "short_name": "BET",
+                "primary_color": "#444444",
+                "secondary_color": "#555555",
+                "accent_color": "#666666",
+                "logo_url": None,
+            },
+        )
+        venue = store.insert(
+            "venues",
+            {
+                "venue_name": "Holkar Stadium",
+                "city": "Indore",
+                "country": "India",
+            },
+        )
+        batter_one = store.insert(
+            "players",
+            {
+                "player_name": "Dismissal Tester One",
+                "team_id": alpha["id"],
+                "role": "Batter",
+                "batting_style": "Right-hand bat",
+                "bowling_style": "Right-arm medium",
+            },
+        )
+        batter_two = store.insert(
+            "players",
+            {
+                "player_name": "Dismissal Tester Two",
+                "team_id": alpha["id"],
+                "role": "Batter",
+                "batting_style": "Right-hand bat",
+                "bowling_style": "Right-arm medium",
+            },
+        )
+        match = store.insert(
+            "matches",
+            {
+                "id": "match-dashboard-2",
+                "match_date": "2026-06-15",
+                "season": "2026",
+                "tournament": "MPt20",
+                "match_number": 24,
+                "team_a_id": alpha["id"],
+                "team_b_id": beta["id"],
+                "venue_id": venue["id"],
+            },
+        )
+        store.insert(
+            "match_imports",
+            {
+                "id": "import-dashboard-2",
+                "match_id": match["id"],
+                "import_type": "screenshot",
+                "raw_text": "scorecard",
+                "confidence_score": 0.91,
+                "status": "confirmed",
+                "parsed_json": {
+                    "match_details": {
+                        "match_number": 24,
+                    },
+                    "innings": [
+                        {
+                            "team_name": "Alpha",
+                            "batting": [
+                                {"player_name": "Dismissal Tester One", "dismissal": "b Spinner"},
+                                {"player_name": "Dismissal Tester Two", "dismissal": "c Keeper b Spinner"},
+                            ],
+                        }
+                    ],
+                },
+            },
+        )
+        for index, player in enumerate((batter_one, batter_two)):
+            store.insert(
+                "player_match_stats",
+                {
+                    "id": f"stat-dashboard-fallback-{index}",
+                    "match_id": match["id"],
+                    "player_id": player["id"],
+                    "team_id": alpha["id"],
+                    "batting_position": 3,
+                    "dismissal": None,
+                    "runs": 10,
+                    "balls": 8,
+                    "fours": 1,
+                    "sixes": 0,
+                    "strike_rate": 125.0,
+                    "overs": 0.0,
+                    "maidens": 0,
+                    "runs_conceded": 0,
+                    "wickets": 0,
+                    "dot_balls": 0,
+                    "economy": 0.0,
+                    "catches": 0,
+                    "runouts": 0,
+                    "stumpings": 0,
+                },
+            )
+
+        payload = analytics_service.dashboard_summary()
+        dismissal_totals = payload["dismissal_totals"]
+
+        self.assertEqual(dismissal_totals["total"], 2)
+        self.assertEqual(dismissal_totals["bowled"], 1)
+        self.assertEqual(dismissal_totals["caught"], 1)
         self.assertEqual(dismissal_totals["other"], 0)
 
 
