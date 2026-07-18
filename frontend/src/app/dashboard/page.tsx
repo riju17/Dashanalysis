@@ -1,14 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import { Activity, Trophy, Users, MapPin, TrendingUp, Target, CircleDollarSign, Scale } from "lucide-react";
 import { api } from "@/lib/api";
 import { AppShell } from "@/components/layout/AppShell";
 import { KPICard } from "@/components/cards/KPICard";
-import { WinLossChart } from "@/components/charts/WinLossChart";
-import { BatFirstVsChaseChart } from "@/components/charts/BatFirstVsChaseChart";
-import { VenueTrendChart } from "@/components/charts/VenueTrendChart";
-import { PlayerRankingChart } from "@/components/charts/PlayerRankingChart";
 import { GlassCard } from "@/components/ui/GlassCard";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ErrorState } from "@/components/ui/ErrorState";
@@ -24,20 +21,91 @@ const neutralDashboardTheme = {
   border: "rgba(148,163,184,0.22)",
 };
 
+const WinLossChart = dynamic(() => import("@/components/charts/WinLossChart").then((mod) => mod.WinLossChart), {
+  ssr: false,
+  loading: () => <ChartSkeleton title="Team Win Percentage" />,
+});
+
+const BatFirstVsChaseChart = dynamic(
+  () => import("@/components/charts/BatFirstVsChaseChart").then((mod) => mod.BatFirstVsChaseChart),
+  {
+    ssr: false,
+    loading: () => <ChartSkeleton title="Bat First vs Chase" />,
+  },
+);
+
+const VenueTrendChart = dynamic(() => import("@/components/charts/VenueTrendChart").then((mod) => mod.VenueTrendChart), {
+  ssr: false,
+  loading: () => <ChartSkeleton title="Venue Score Trend" />,
+});
+
+const PlayerRankingChart = dynamic(
+  () => import("@/components/charts/PlayerRankingChart").then((mod) => mod.PlayerRankingChart),
+  {
+    ssr: false,
+    loading: () => <ChartSkeleton title="Player Rankings" />,
+  },
+);
+
+function toSafeNumber(value: unknown, fallback = 0) {
+  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+}
+
+function asSafeArray<T>(value: unknown): T[] {
+  return Array.isArray(value) ? (value as T[]) : [];
+}
+
+function buildSafeDashboard(data: DashboardData | null) {
+  return {
+    total_matches: toSafeNumber(data?.total_matches),
+    total_teams: toSafeNumber(data?.total_teams),
+    total_players: toSafeNumber(data?.total_players),
+    average_first_innings_score: toSafeNumber(data?.average_first_innings_score),
+    total_runs: toSafeNumber(data?.total_runs),
+    avg_strike_rate: toSafeNumber(data?.avg_strike_rate),
+    avg_economy: toSafeNumber(data?.avg_economy),
+    fours: toSafeNumber(data?.fours),
+    sixes: toSafeNumber(data?.sixes),
+    wickets_taken: toSafeNumber(data?.wickets_taken),
+    chase_win_percentage: toSafeNumber(data?.chase_win_percentage),
+    bat_first_win_percentage: toSafeNumber(data?.bat_first_win_percentage),
+    toss_conversion_percentage: toSafeNumber(data?.toss_conversion_percentage),
+    highest_score: toSafeNumber(data?.highest_score),
+    dismissal_totals: {
+      total: toSafeNumber(data?.dismissal_totals?.total),
+      bowled: toSafeNumber(data?.dismissal_totals?.bowled),
+      stumping: toSafeNumber(data?.dismissal_totals?.stumping),
+      caught: toSafeNumber(data?.dismissal_totals?.caught),
+      lbw: toSafeNumber(data?.dismissal_totals?.lbw),
+      run_out: toSafeNumber(data?.dismissal_totals?.run_out),
+      hit_wicket: toSafeNumber(data?.dismissal_totals?.hit_wicket),
+      other: toSafeNumber(data?.dismissal_totals?.other),
+    },
+    top_run_scorers: asSafeArray<DashboardData["top_run_scorers"][number]>(data?.top_run_scorers),
+    top_wicket_takers: asSafeArray<DashboardData["top_wicket_takers"][number]>(data?.top_wicket_takers),
+    top_four_hitters: asSafeArray<DashboardData["top_four_hitters"][number]>(data?.top_four_hitters),
+    top_six_hitters: asSafeArray<DashboardData["top_six_hitters"][number]>(data?.top_six_hitters),
+    top_dot_ball_bowlers: asSafeArray<DashboardData["top_dot_ball_bowlers"][number]>(data?.top_dot_ball_bowlers),
+    team_win_percentage_chart: asSafeArray<DashboardData["team_win_percentage_chart"][number]>(data?.team_win_percentage_chart),
+    venue_score_chart: asSafeArray<DashboardData["venue_score_chart"][number]>(data?.venue_score_chart),
+    summary_points: asSafeArray<string>(data?.summary_points).filter((point): point is string => typeof point === "string"),
+  };
+}
+
+function ChartSkeleton({ title }: { title: string }) {
+  return (
+    <GlassCard>
+      <h3 className="mb-4 text-lg font-semibold text-white">{title}</h3>
+      <div className="h-80 rounded-2xl border border-dashed border-white/10 bg-white/5" />
+    </GlassCard>
+  );
+}
+
 export default function DashboardPage() {
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const dismissalTotals = data?.dismissal_totals ?? {
-    total: 0,
-    bowled: 0,
-    stumping: 0,
-    caught: 0,
-    lbw: 0,
-    run_out: 0,
-    hit_wicket: 0,
-    other: 0,
-  };
+  const dashboard = buildSafeDashboard(data);
 
   const load = async () => {
     setLoading(true);
@@ -57,22 +125,22 @@ export default function DashboardPage() {
   }, []);
 
   const dashboardTotals = [
-    { label: "Total Runs", value: (data?.total_runs ?? 0).toLocaleString() },
-    { label: "Wickets", value: (data?.wickets_taken ?? 0).toLocaleString() },
-    { label: "4s", value: (data?.fours ?? 0).toLocaleString() },
-    { label: "6s", value: (data?.sixes ?? 0).toLocaleString() },
-    { label: "Avg Strike Rate", value: `${(data?.avg_strike_rate ?? 0).toFixed(2)}%` },
-    { label: "Avg Economy", value: (data?.avg_economy ?? 0).toFixed(2) },
+    { label: "Total Runs", value: dashboard.total_runs.toLocaleString() },
+    { label: "Wickets", value: dashboard.wickets_taken.toLocaleString() },
+    { label: "4s", value: dashboard.fours.toLocaleString() },
+    { label: "6s", value: dashboard.sixes.toLocaleString() },
+    { label: "Avg Strike Rate", value: `${dashboard.avg_strike_rate.toFixed(2)}%` },
+    { label: "Avg Economy", value: dashboard.avg_economy.toFixed(2) },
   ];
 
   const dismissalCards = [
-    { label: "Total Dismissals", value: dismissalTotals.total.toLocaleString() },
-    { label: "Bowled", value: dismissalTotals.bowled.toLocaleString() },
-    { label: "Stumping", value: dismissalTotals.stumping.toLocaleString() },
-    { label: "Caught / Catchout", value: dismissalTotals.caught.toLocaleString() },
-    { label: "LBW", value: dismissalTotals.lbw.toLocaleString() },
-    { label: "Run Out", value: dismissalTotals.run_out.toLocaleString() },
-    { label: "Hit Wicket", value: dismissalTotals.hit_wicket.toLocaleString() },
+    { label: "Total Dismissals", value: dashboard.dismissal_totals.total.toLocaleString() },
+    { label: "Bowled", value: dashboard.dismissal_totals.bowled.toLocaleString() },
+    { label: "Stumping", value: dashboard.dismissal_totals.stumping.toLocaleString() },
+    { label: "Caught / Catchout", value: dashboard.dismissal_totals.caught.toLocaleString() },
+    { label: "LBW", value: dashboard.dismissal_totals.lbw.toLocaleString() },
+    { label: "Run Out", value: dashboard.dismissal_totals.run_out.toLocaleString() },
+    { label: "Hit Wicket", value: dashboard.dismissal_totals.hit_wicket.toLocaleString() },
   ];
 
   return (
@@ -87,14 +155,14 @@ export default function DashboardPage() {
       {!loading && !error && data && (
         <div className="space-y-6">
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <KPICard label="Total Matches" value={data.total_matches} icon={<Activity className="h-4 w-4" />} theme={neutralDashboardTheme} />
-            <KPICard label="Total Teams" value={data.total_teams} icon={<Trophy className="h-4 w-4" />} theme={neutralDashboardTheme} />
-            <KPICard label="Total Players" value={data.total_players} icon={<Users className="h-4 w-4" />} theme={neutralDashboardTheme} />
-            <KPICard label="Average 1st Innings" value={data.average_first_innings_score.toFixed(1)} icon={<MapPin className="h-4 w-4" />} theme={neutralDashboardTheme} />
-            <KPICard label="Chase Win %" value={`${data.chase_win_percentage.toFixed(1)}%`} icon={<TrendingUp className="h-4 w-4" />} trend="Chasing edge rising" trendDirection="up" theme={neutralDashboardTheme} />
-            <KPICard label="Bat First Win %" value={`${data.bat_first_win_percentage.toFixed(1)}%`} icon={<CircleDollarSign className="h-4 w-4" />} theme={neutralDashboardTheme} />
-            <KPICard label="Toss Conversion %" value={`${data.toss_conversion_percentage.toFixed(1)}%`} icon={<Target className="h-4 w-4" />} theme={neutralDashboardTheme} />
-            <KPICard label="Highest Score" value={data.highest_score} icon={<Scale className="h-4 w-4" />} theme={neutralDashboardTheme} />
+            <KPICard label="Total Matches" value={dashboard.total_matches} icon={<Activity className="h-4 w-4" />} theme={neutralDashboardTheme} />
+            <KPICard label="Total Teams" value={dashboard.total_teams} icon={<Trophy className="h-4 w-4" />} theme={neutralDashboardTheme} />
+            <KPICard label="Total Players" value={dashboard.total_players} icon={<Users className="h-4 w-4" />} theme={neutralDashboardTheme} />
+            <KPICard label="Average 1st Innings" value={dashboard.average_first_innings_score.toFixed(1)} icon={<MapPin className="h-4 w-4" />} theme={neutralDashboardTheme} />
+            <KPICard label="Chase Win %" value={`${dashboard.chase_win_percentage.toFixed(1)}%`} icon={<TrendingUp className="h-4 w-4" />} trend="Chasing edge rising" trendDirection="up" theme={neutralDashboardTheme} />
+            <KPICard label="Bat First Win %" value={`${dashboard.bat_first_win_percentage.toFixed(1)}%`} icon={<CircleDollarSign className="h-4 w-4" />} theme={neutralDashboardTheme} />
+            <KPICard label="Toss Conversion %" value={`${dashboard.toss_conversion_percentage.toFixed(1)}%`} icon={<Target className="h-4 w-4" />} theme={neutralDashboardTheme} />
+            <KPICard label="Highest Score" value={dashboard.highest_score} icon={<Scale className="h-4 w-4" />} theme={neutralDashboardTheme} />
           </div>
 
           <GlassCard className="overflow-hidden border border-cyan-300/20 bg-gradient-to-r from-slate-950 via-cyan-950/70 to-slate-950">
@@ -148,16 +216,16 @@ export default function DashboardPage() {
           </GlassCard>
 
           <div className="grid gap-4 xl:grid-cols-2">
-            <WinLossChart data={data.team_win_percentage_chart as any} />
-            <BatFirstVsChaseChart batFirst={data.bat_first_win_percentage} chase={data.chase_win_percentage} />
+            <WinLossChart data={dashboard.team_win_percentage_chart as any} />
+            <BatFirstVsChaseChart batFirst={dashboard.bat_first_win_percentage} chase={dashboard.chase_win_percentage} />
           </div>
 
           <div className="grid gap-4 xl:grid-cols-2">
-            <VenueTrendChart data={data.venue_score_chart as any} />
+            <VenueTrendChart data={dashboard.venue_score_chart as any} />
             <GlassCard>
               <h3 className="text-lg font-semibold text-white">Analyst summary</h3>
               <div className="mt-4 space-y-3">
-                {data.summary_points.map((point) => (
+                {dashboard.summary_points.map((point) => (
                   <p key={point} className="rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-slate-300">
                     {point}
                   </p>
@@ -169,14 +237,14 @@ export default function DashboardPage() {
           <div className="grid gap-4 xl:grid-cols-2">
             <PlayerRankingChart
               title="Top Run Scorers"
-              data={data.top_run_scorers.map((player) => ({
+              data={dashboard.top_run_scorers.map((player) => ({
                 name: player.player_name,
                 value: player.runs,
               }))}
             />
             <PlayerRankingChart
               title="Top Wicket Takers"
-              data={data.top_wicket_takers.map((player) => ({
+              data={dashboard.top_wicket_takers.map((player) => ({
                 name: player.player_name,
                 value: player.wickets,
               }))}
@@ -187,7 +255,7 @@ export default function DashboardPage() {
             <PlayerRankingChart
               title="Top 4s"
               fill="#60A5FA"
-              data={data.top_four_hitters.map((player) => ({
+              data={dashboard.top_four_hitters.map((player) => ({
                 name: player.player_name,
                 value: player.fours,
               }))}
@@ -195,7 +263,7 @@ export default function DashboardPage() {
             <PlayerRankingChart
               title="Top 6s"
               fill="#3B82F6"
-              data={data.top_six_hitters.map((player) => ({
+              data={dashboard.top_six_hitters.map((player) => ({
                 name: player.player_name,
                 value: player.sixes,
               }))}
@@ -203,7 +271,7 @@ export default function DashboardPage() {
             <PlayerRankingChart
               title="Most Dot Balls"
               fill="#1D4ED8"
-              data={data.top_dot_ball_bowlers.map((player) => ({
+              data={dashboard.top_dot_ball_bowlers.map((player) => ({
                 name: player.player_name,
                 value: player.dot_balls,
               }))}
