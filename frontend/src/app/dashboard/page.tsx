@@ -55,6 +55,59 @@ function asSafeArray<T>(value: unknown): T[] {
   return Array.isArray(value) ? (value as T[]) : [];
 }
 
+function normalizeDismissalCategory(dismissal?: string | null) {
+  const normalized = (dismissal || "").replace(/\s+/g, " ").trim().toLowerCase();
+  if (!normalized || normalized.includes("not out")) {
+    return null;
+  }
+  if (normalized.includes("run out")) return "run_out";
+  if (normalized.includes("stump")) return "stumping";
+  if (normalized.includes("hit wicket")) return "hit_wicket";
+  if (normalized.includes("lbw")) return "lbw";
+  if (
+    normalized.includes("caught and bowled") ||
+    normalized.startsWith("c ") ||
+    normalized.startsWith("c&b") ||
+    normalized.startsWith("c & b") ||
+    normalized.startsWith("c and b") ||
+    normalized.includes("catch")
+  ) {
+    return "caught";
+  }
+  if (normalized.startsWith("b ") || normalized === "b" || normalized.includes("bowled")) {
+    return "bowled";
+  }
+  return "other";
+}
+
+async function loadDismissalTotalsFromMatchStats() {
+  const matches = await api.getMatches();
+  const totals = {
+    total: 0,
+    bowled: 0,
+    stumping: 0,
+    caught: 0,
+    lbw: 0,
+    run_out: 0,
+    hit_wicket: 0,
+    other: 0,
+  };
+
+  const settledStats = await Promise.allSettled(matches.map((match) => api.getMatchPlayerStats(match.id)));
+  for (const result of settledStats) {
+    if (result.status !== "fulfilled") continue;
+
+    for (const row of result.value) {
+      const category = normalizeDismissalCategory(row.dismissal);
+      if (!category) continue;
+      totals.total += 1;
+      totals[category] += 1;
+    }
+  }
+
+  return totals;
+}
+
 function buildSafeDashboard(data: DashboardData | null) {
   return {
     total_matches: toSafeNumber(data?.total_matches),
@@ -112,7 +165,12 @@ export default function DashboardPage() {
     setError("");
     try {
       const dashboard = await api.getDashboard();
-      setData(dashboard);
+      const dismissalTotals =
+        dashboard.dismissal_totals?.total > 0 ? dashboard.dismissal_totals : await loadDismissalTotalsFromMatchStats();
+      setData({
+        ...dashboard,
+        dismissal_totals: dismissalTotals,
+      });
     } catch (err) {
       setError("Dashboard data could not be loaded.");
     } finally {
