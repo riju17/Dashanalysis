@@ -43,6 +43,7 @@ Backend data access is now **Supabase-first**:
 - If Supabase keys are present, the API reads and writes the Supabase tables first.
 - If Supabase is unavailable, the app falls back to the in-memory sample store.
 - For production deployment, run the Supabase schema and seed scripts before starting the backend.
+- In production, the backend validates the live Supabase schema on startup and fails fast if required tournament-scoped columns are missing.
 
 ### Auto Match Import
 
@@ -222,7 +223,8 @@ The 10-team color system is defined in `frontend/src/config/teamThemes.ts`. Each
 1. Create a Python web service from `backend/`.
 2. Install `backend/requirements.txt`.
 3. Set `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, and `SUPABASE_ANON_KEY`.
-4. Start with `uvicorn main:app --host 0.0.0.0 --port 8000`.
+4. Set `APP_ENV=production`.
+5. Start with `uvicorn main:app --host 0.0.0.0 --port 8000`.
 
 ### Supabase
 
@@ -252,4 +254,5 @@ Placeholders for these modules live in `backend/app/future/`.
 - The frontend falls back to local demo data if the backend is unavailable.
 - The backend also ships with an in-memory sample store so the API works locally even before connecting to Supabase.
 - This MVP is structured for extension, not just for demo screenshots.
+- Set `NEXT_PUBLIC_API_URL` in the deployed frontend environment so the app points at the production backend explicitly.
 # Dashanalysis

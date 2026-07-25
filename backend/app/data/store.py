@@ -19,6 +19,15 @@ logger = logging.getLogger(__name__)
 
 class InMemoryStore:
     cache_ttl_seconds = 45
+    tournament_scoped_tables = {
+        "teams",
+        "venues",
+        "players",
+        "matches",
+        "player_match_stats",
+        "reports",
+        "match_imports",
+    }
 
     def __init__(self):
         self._lock = Lock()
@@ -50,6 +59,72 @@ class InMemoryStore:
         if client is None:
             return None
         return client.table(table)
+
+    def _normalize_text(self, value) -> str:
+        return " ".join(str(value or "").strip().split()).casefold()
+
+    def _tournament_label(self, record: dict[str, object]) -> str:
+        for key in ("name", "tournament_name", "slug"):
+            value = record.get(key)
+            if value:
+                return str(value)
+        return ""
+
+    def _resolve_tournament_id(self, table: str, record: dict[str, object]) -> str | None:
+        if table == "tournaments":
+            return None
+
+        existing = record.get("tournament_id")
+        if existing:
+            return str(existing)
+
+        if table in {"player_match_stats", "reports"}:
+            match_id = record.get("match_id")
+            if match_id:
+                match = self.get("matches", str(match_id))
+                if match:
+                    match_tournament_id = match.get("tournament_id")
+                    if match_tournament_id:
+                        return str(match_tournament_id)
+                    derived = self._resolve_tournament_id("matches", match)
+                    if derived:
+                        return derived
+
+        tournaments = self.list("tournaments")
+        if not tournaments:
+            return None
+
+        season = record.get("season")
+        tournament = record.get("tournament")
+        combined = self._normalize_text(f"{tournament} {season}".strip()) if tournament and season else ""
+        tournament_name = self._normalize_text(tournament)
+
+        for candidate in tournaments:
+            candidate_name = self._normalize_text(self._tournament_label(candidate))
+            candidate_slug = self._normalize_text(candidate.get("slug"))
+            if combined and (candidate_name == combined or candidate_slug == combined.replace(" ", "-")):
+                return str(candidate["id"])
+            if tournament_name and (
+                candidate_name == tournament_name
+                or candidate_name.startswith(tournament_name)
+                or candidate_slug == tournament_name.replace(" ", "-")
+            ):
+                return str(candidate["id"])
+
+        active = next((row for row in tournaments if row.get("is_active", True)), None)
+        if active:
+            return str(active["id"])
+        return str(tournaments[0]["id"])
+
+    def _enrich_tournament_scope(self, table: str, record: dict[str, object]) -> dict[str, object]:
+        if table not in self.tournament_scoped_tables:
+            return record
+        if record.get("tournament_id"):
+            return record
+        tournament_id = self._resolve_tournament_id(table, record)
+        if tournament_id:
+            record["tournament_id"] = tournament_id
+        return record
 
     def _cache_entry(self, table: str) -> dict[str, object] | None:
         with self._cache_lock:
@@ -150,6 +225,7 @@ class InMemoryStore:
         record = jsonable_encoder(deepcopy(payload))
         record.setdefault("id", str(uuid4()))
         record.setdefault("created_at", datetime.utcnow().isoformat())
+        record = self._enrich_tournament_scope(table, record)
         remote_table = self._remote_table(table)
         if remote_table is not None:
             try:
@@ -233,6 +309,7 @@ class InMemoryStore:
             row.setdefault("id", str(uuid4()))
             row.setdefault("match_id", match_id)
             row.setdefault("created_at", datetime.utcnow().isoformat())
+            row = self._enrich_tournament_scope("player_match_stats", row)
             payloads.append(row)
         if remote_table is not None:
             try:

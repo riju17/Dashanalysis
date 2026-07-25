@@ -10,6 +10,7 @@ from app.api.routes_reports import router as reports_router
 from app.api.routes_teams import router as teams_router
 from app.api.routes_venues import router as venues_router
 from app.core.config import settings
+from app.services.schema_validation_service import schema_validation_service
 
 app = FastAPI()
 # app = FastAPI(
@@ -40,6 +41,11 @@ def health_check():
         "service": settings.app_name,
         "environment": settings.app_env,
     }
+
+
+@app.on_event("startup")
+def validate_runtime_schema():
+    schema_validation_service.validate()
 
 
 app.include_router(teams_router, prefix="/teams", tags=["Teams"])
