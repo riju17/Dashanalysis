@@ -17,6 +17,7 @@ if str(BACKEND) not in sys.path:
 from fastapi.testclient import TestClient
 
 from backend.main import app
+from app.api.deps import AuthUser, require_authenticated
 from app.api.routes_dashboard import analytics_service
 from app.data.store import store
 
@@ -55,16 +56,23 @@ class AnalyticsResilienceTests(unittest.TestCase):
 
     def test_dashboard_route_returns_partial_payload_when_service_fails(self):
         client = TestClient(app)
+        app.dependency_overrides[require_authenticated] = lambda: AuthUser(
+            id="test-viewer",
+            login_id="viewer_test",
+            email="viewer_test@login.statstrike.local",
+            display_name="Viewer Test",
+            role="Viewer",
+        )
+        try:
+            with patch.object(analytics_service, "dashboard_summary", side_effect=RuntimeError("boom")):
+                response = client.get("/analytics/dashboard")
+        finally:
+            app.dependency_overrides.pop(require_authenticated, None)
 
-        with patch.object(analytics_service, "dashboard_summary", side_effect=RuntimeError("boom")):
-            response = client.get("/analytics/dashboard")
-
-        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.status_code, 503)
         payload = response.json()
-        self.assertEqual(payload["total_matches"], 0)
-        self.assertEqual(payload["total_teams"], 0)
-        self.assertEqual(payload["summary_points"], [])
-        self.assertIn("top_run_scorers", payload)
+        self.assertIn("Dashboard data could not be loaded.", payload["detail"])
+        self.assertIn("Request ID:", payload["detail"])
 
     def test_store_list_uses_cached_remote_snapshot(self):
         fake_client = FakeSupabaseClient([{"id": "1", "team_name": "Alpha"}])

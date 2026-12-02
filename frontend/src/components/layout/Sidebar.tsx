@@ -1,19 +1,48 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
-import { motion } from "framer-motion";
 import { ChevronLeft, ChevronRight, Orbit } from "lucide-react";
 import { navItems } from "@/config/navItems";
+import { useAuth } from "@/components/providers/AuthProvider";
+import { useTournament } from "@/components/providers/TournamentProvider";
 import { cn } from "@/lib/utils";
 
 type SidebarProps = {
   collapsed: boolean;
   onToggle: () => void;
+  leagueId?: string | null;
+  leagueLabel?: string | null;
 };
 
-export function Sidebar({ collapsed, onToggle }: SidebarProps) {
+export function Sidebar({ collapsed, onToggle, leagueId, leagueLabel }: SidebarProps) {
   const pathname = usePathname();
+  const { isAdmin, canEdit } = useAuth();
+  const { activeTournament } = useTournament();
+  const [activeLeagueId, setActiveLeagueId] = useState<string | null>(leagueId || activeTournament?.slug || null);
+
+  const visibleNavItems = navItems.filter((item) => {
+    if (item.href === "/admin") return isAdmin;
+    if (item.href === "/add-match") return canEdit;
+    return true;
+  });
+
+  useEffect(() => {
+    setActiveLeagueId(leagueId || activeTournament?.slug || null);
+  }, [leagueId, activeTournament?.slug, pathname]);
+
+  const resolvedLabel = leagueLabel || activeTournament?.name || null;
+
+  const buildHref = (href: string) => {
+    if (!activeLeagueId) {
+      return href;
+    }
+    return {
+      pathname: href,
+      query: { league: activeLeagueId },
+    };
+  };
 
   return (
     <aside
@@ -31,6 +60,7 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
             <div>
               <p className="text-xs uppercase tracking-[0.35em] text-cyan-300/80">StatStrike</p>
               <h1 className="text-lg font-semibold text-white">Match Intelligence</h1>
+              {resolvedLabel && <p className="mt-1 text-[11px] uppercase tracking-[0.28em] text-cyan-200/70">{resolvedLabel}</p>}
             </div>
           )}
         </div>
@@ -43,13 +73,13 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
       </div>
 
       <nav className="mt-6 flex-1 space-y-1 overflow-y-auto pb-4">
-        {navItems.map((item) => {
+        {visibleNavItems.map((item) => {
           const active = pathname === item.href;
           const Icon = item.icon;
           return (
             <Link
               key={item.href}
-              href={item.href}
+              href={buildHref(item.href)}
               className={cn(
                 "group flex items-center gap-3 rounded-2xl px-3 py-3 text-sm font-medium transition",
                 active
@@ -75,6 +105,7 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
         <div className="rounded-3xl border border-cyan-300/15 bg-white/5 p-4 text-xs text-slate-300">
           <p className="font-semibold text-cyan-200">Analyst War Room</p>
           <p className="mt-1">Rule-based intelligence, venue patterns, player impact, and match reports in one place.</p>
+          {resolvedLabel && <p className="mt-2 text-[11px] uppercase tracking-[0.28em] text-cyan-200/70">{resolvedLabel}</p>}
         </div>
       )}
     </aside>

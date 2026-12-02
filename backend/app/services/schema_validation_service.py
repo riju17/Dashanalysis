@@ -11,6 +11,7 @@ logger = logging.getLogger(__name__)
 
 class SchemaValidationService:
     required_tables = (
+        "tournaments",
         "teams",
         "venues",
         "players",
@@ -18,6 +19,7 @@ class SchemaValidationService:
         "player_match_stats",
         "reports",
         "match_imports",
+        "user_tournament_access",
     )
 
     def validate(self) -> None:
@@ -32,7 +34,10 @@ class SchemaValidationService:
         missing_columns: list[str] = []
         for table in self.required_tables:
             try:
-                client.table(table).select("id, tournament_id").limit(1).execute()
+                if table == "tournaments":
+                    client.table(table).select("id, name, slug, is_active").limit(1).execute()
+                else:
+                    client.table(table).select("id, tournament_id").limit(1).execute()
             except Exception as exc:  # pragma: no cover - exercised against live Supabase
                 missing_columns.append(f"{table}: {exc}")
 

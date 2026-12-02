@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import { api } from "@/lib/api";
+import { useAuth } from "@/components/providers/AuthProvider";
 import { AppShell } from "@/components/layout/AppShell";
 import { GlassCard } from "@/components/ui/GlassCard";
 import { Loader } from "@/components/ui/Loader";
@@ -13,8 +14,10 @@ import { getTeamTheme } from "@/config/teamThemes";
 import type { MatchRecord } from "@/types/cricket";
 
 export default function DataManagerPage() {
+  const { canEdit } = useAuth();
   const [matches, setMatches] = useState<MatchRecord[]>([]);
   const [teams, setTeams] = useState<Array<{ id: string; team_name: string }>>([]);
+  const [venues, setVenues] = useState<Array<{ id: string; venue_name: string }>>([]);
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -23,9 +26,10 @@ export default function DataManagerPage() {
     setLoading(true);
     setError("");
     try {
-      const [matchList, teamList] = await Promise.all([api.getMatches(), api.getTeams()]);
+      const [matchList, teamList, venueList] = await Promise.all([api.getMatches(), api.getTeams(), api.getVenues()]);
       setMatches(matchList);
       setTeams(teamList);
+      setVenues(venueList);
     } catch {
       setError("Could not load match data.");
     } finally {
@@ -46,6 +50,15 @@ export default function DataManagerPage() {
     [matches, query],
   );
   const teamLookup = useMemo(() => new Map(teams.map((team) => [team.id, team])), [teams]);
+  const venueLookup = useMemo(() => new Map(venues.map((venue) => [venue.id, venue])), [venues]);
+
+  const escapeCsvCell = (value: string | number | null | undefined) => {
+    const normalized = value == null ? "" : String(value);
+    if (/[",\n]/.test(normalized)) {
+      return `"${normalized.replace(/"/g, '""')}"`;
+    }
+    return normalized;
+  };
 
   const exportCsv = () => {
     const headers = ["match_number", "tournament", "season", "date", "winner", "venue", "first_innings_score", "second_innings_score"];
@@ -54,12 +67,14 @@ export default function DataManagerPage() {
       match.tournament,
       match.season,
       match.match_date,
-      match.winner_id,
-      match.venue_id,
+      teamLookup.get(match.winner_id || "")?.team_name || match.result_type || "No result",
+      venueLookup.get(match.venue_id)?.venue_name || match.venue_id,
       match.first_innings_score,
       match.second_innings_score,
     ]);
-    const csv = [headers, ...rows].map((row) => row.join(",")).join("\n");
+    const csv = [headers, ...rows]
+      .map((row) => row.map((cell) => escapeCsvCell(cell)).join(","))
+      .join("\n");
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
@@ -70,11 +85,16 @@ export default function DataManagerPage() {
   };
 
   const deleteMatch = async (matchId: string) => {
+    if (!canEdit) return;
     if (!confirm("Delete this match and its dependent player stats?")) {
       return;
     }
-    await api.deleteMatch(matchId);
-    setMatches((current) => current.filter((match) => match.id !== matchId));
+    try {
+      await api.deleteMatch(matchId);
+      setMatches((current) => current.filter((match) => match.id !== matchId));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not delete match.");
+    }
   };
 
   return (
@@ -106,6 +126,7 @@ export default function DataManagerPage() {
                 match={match}
                 teamA={teamLookup.get(match.team_a_id)}
                 teamB={teamLookup.get(match.team_b_id)}
+                canDelete={canEdit}
                 onDelete={deleteMatch}
               />
             ))}
@@ -129,11 +150,13 @@ function ThemedMatchCard({
   match,
   teamA,
   teamB,
+  canDelete,
   onDelete,
 }: {
   match: MatchRecord;
   teamA?: { id: string; team_name: string };
   teamB?: { id: string; team_name: string };
+  canDelete: boolean;
   onDelete: (matchId: string) => void;
 }) {
   const themeA = getTeamTheme(teamA?.team_name);
@@ -192,12 +215,14 @@ function ThemedMatchCard({
           <NeonButton className="transition-transform duration-300 group-hover:translate-y-[-1px]" onClick={() => window.location.assign(`/reports?match=${match.id}`)}>
             Generate report
           </NeonButton>
-          <button
-            onClick={() => onDelete(match.id)}
-            className="rounded-2xl border border-rose-400/20 bg-rose-500/10 px-4 py-2 text-sm font-semibold text-rose-100 transition-all duration-300 group-hover:border-rose-300/40 group-hover:bg-rose-500/20"
-          >
-            Delete
-          </button>
+          {canDelete && (
+            <button
+              onClick={() => onDelete(match.id)}
+              className="rounded-2xl border border-rose-400/20 bg-rose-500/10 px-4 py-2 text-sm font-semibold text-rose-100 transition-all duration-300 group-hover:border-rose-300/40 group-hover:bg-rose-500/20"
+            >
+              Delete
+            </button>
+          )}
         </div>
       </div>
     </motion.div>

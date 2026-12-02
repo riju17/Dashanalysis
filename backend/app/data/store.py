@@ -78,6 +78,21 @@ class InMemoryStore:
         if existing:
             return str(existing)
 
+        if table == "players":
+            team_id = record.get("team_id")
+            if team_id:
+                team = self.get("teams", str(team_id))
+                if team and team.get("tournament_id"):
+                    return str(team["tournament_id"])
+
+        if table == "matches":
+            for team_key in ("team_a_id", "team_b_id"):
+                team_id = record.get(team_key)
+                if team_id:
+                    team = self.get("teams", str(team_id))
+                    if team and team.get("tournament_id"):
+                        return str(team["tournament_id"])
+
         if table in {"player_match_stats", "reports"}:
             match_id = record.get("match_id")
             if match_id:
@@ -114,7 +129,7 @@ class InMemoryStore:
         active = next((row for row in tournaments if row.get("is_active", True)), None)
         if active:
             return str(active["id"])
-        return str(tournaments[0]["id"])
+        return None
 
     def _enrich_tournament_scope(self, table: str, record: dict[str, object]) -> dict[str, object]:
         if table not in self.tournament_scoped_tables:
@@ -164,20 +179,16 @@ class InMemoryStore:
             snapshot[table] = self.list(table)
         return snapshot
 
-    def list(self, table: str):
-        if table == "player_match_stats":
-            remote_table = self._remote_table(table)
-            if remote_table is not None:
-                try:
-                    response = remote_table.select("*").execute()
-                    return deepcopy(response.data or [])
-                except Exception:
-                    logger.exception("Failed to read remote table '%s' for list().", table)
-            return self._local_rows(table)
+    def list(self, table: str, limit: int | None = None, offset: int = 0, tournament_id: str | None = None):
+        def finish(rows):
+            if tournament_id:
+                rows = [row for row in rows if str(row.get("tournament_id")) == str(tournament_id)]
+            end = offset + limit if limit is not None else None
+            return deepcopy(rows[offset:end])
 
         cached = self._cached_rows(table)
         if cached is not None:
-            return cached
+            return finish(cached)
 
         stale_rows = self._cached_rows(table, allow_stale=True)
         remote_table = self._remote_table(table)
@@ -185,21 +196,25 @@ class InMemoryStore:
             try:
                 response = remote_table.select("*").execute()
                 rows = response.data or []
+                if not rows:
+                    local_rows = self._local_rows(table)
+                    if local_rows:
+                        rows = local_rows
                 self._store_cache(table, rows)
-                return deepcopy(rows)
+                return finish(rows)
             except Exception:
                 logger.exception("Failed to read remote table '%s' for list().", table)
                 if stale_rows is not None:
                     self._store_cache(table, stale_rows)
-                    return stale_rows
+                    return finish(stale_rows)
 
         if stale_rows is not None:
             self._store_cache(table, stale_rows)
-            return stale_rows
+            return finish(stale_rows)
 
         rows = self._local_rows(table)
         self._store_cache(table, rows)
-        return deepcopy(rows)
+        return finish(rows)
 
     def get(self, table: str, record_id: str):
         for record in self.list(table):
@@ -221,6 +236,10 @@ class InMemoryStore:
                 result.append(deepcopy(record))
         return result
 
+    def _raise_remote_write_error(self, action: str, table: str, exc: Exception):
+        logger.exception("Failed to %s remote table '%s': %s", action, table, exc)
+        raise RuntimeError(f"Database {action} failed on '{table}': {exc}") from exc
+
     def insert(self, table: str, payload: dict):
         record = jsonable_encoder(deepcopy(payload))
         record.setdefault("id", str(uuid4()))
@@ -234,8 +253,9 @@ class InMemoryStore:
                 if data:
                     self._invalidate_cache(table)
                     return data[0]
-            except Exception:
-                self._raise_if_production(f"Failed to insert into remote table '{table}'.")
+            except Exception as exc:
+                self._raise_remote_write_error("insert", table, exc)
+            raise RuntimeError(f"Database insert on '{table}' returned no rows.")
         with self._lock:
             self._data.setdefault(table, []).append(record)
             self._store_cache(table, self._data.get(table, []))
@@ -251,8 +271,9 @@ class InMemoryStore:
                 if data:
                     self._invalidate_cache(table)
                     return data[0]
-            except Exception:
-                self._raise_if_production(f"Failed to update remote table '{table}'.")
+                return None
+            except Exception as exc:
+                self._raise_remote_write_error("update", table, exc)
         with self._lock:
             for index, record in enumerate(self._data.get(table, [])):
                 if record["id"] == record_id:
@@ -269,8 +290,8 @@ class InMemoryStore:
                 remote_table.delete().eq("id", record_id).execute()
                 self._invalidate_cache(table)
                 return True
-            except Exception:
-                self._raise_if_production(f"Failed to delete from remote table '{table}'.")
+            except Exception as exc:
+                self._raise_remote_write_error("delete", table, exc)
         with self._lock:
             records = self._data.get(table, [])
             before = len(records)
@@ -287,8 +308,8 @@ class InMemoryStore:
                 remote_table.delete().eq("id", match_id).execute()
                 self._invalidate_cache("matches", "player_match_stats", "reports")
                 return True
-            except Exception:
-                self._raise_if_production("Failed to cascade delete match from Supabase.")
+            except Exception as exc:
+                self._raise_remote_write_error("cascade delete", "matches", exc)
         deleted = self.delete("matches", match_id)
         if not deleted:
             return False
@@ -316,8 +337,8 @@ class InMemoryStore:
                 remote_table.insert(payloads).execute()
                 self._invalidate_cache("player_match_stats")
                 return True
-            except Exception:
-                self._raise_if_production("Failed to insert player stats into Supabase.")
+            except Exception as exc:
+                self._raise_remote_write_error("insert", "player_match_stats", exc)
         with self._lock:
             self._data.setdefault("player_match_stats", [])
             for row in payloads:

@@ -17,6 +17,21 @@ export type Venue = {
   created_at?: string;
 };
 
+export type LeagueSettingRecord = {
+  id: string;
+  league_id: string;
+  league_name: string;
+  short_label: string;
+  season: string;
+  description: string;
+  dashboard_href: string;
+  primary_color: string;
+  secondary_color: string;
+  accent_color: string;
+  is_active: boolean;
+  created_at?: string;
+};
+
 export type Player = {
   id: string;
   player_name: string;

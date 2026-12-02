@@ -26,6 +26,52 @@ values
 on conflict (id) do nothing
 ;
 
+insert into league_settings (
+  id,
+  league_id,
+  league_name,
+  short_label,
+  season,
+  description,
+  dashboard_href,
+  primary_color,
+  secondary_color,
+  accent_color,
+  is_active,
+  created_at
+)
+values
+  (
+    'c4d4bf6e-46cc-5e1f-8ae8-9d8e0fa6f401',
+    'mpt20-2026',
+    'MPT20 2026',
+    'MPT20',
+    '2026',
+    'Madhya Pradesh T20 season dashboard and analytics.',
+    '/dashboard?league=mpt20-2026',
+    '#38BDF8',
+    '#2563EB',
+    '#A5B4FC',
+    true,
+    '2026-01-01T10:00:00'
+  ),
+  (
+    '1c6d3dd9-1f9d-5a61-8f35-1f9c5b1e3cb5',
+    'apl-2026',
+    'APL 2026',
+    'APL',
+    '2026',
+    'Assam Premier League preview space for upcoming details.',
+    '/dashboard?league=apl-2026',
+    '#34D399',
+    '#F97316',
+    '#86EFAC',
+    true,
+    '2026-01-01T10:00:00'
+  )
+on conflict (league_id) do nothing
+;
+
 -- Match 24: Gwalior Cheetahs vs Bundelkhand Bulls
 insert into venues (id, venue_name, city, country, created_at)
 values

@@ -1,8 +1,27 @@
 create extension if not exists pgcrypto;
 
+create table if not exists tournaments (
+  id uuid primary key default gen_random_uuid(),
+  tournament_name text,
+  season text,
+  start_date date,
+  end_date date,
+  created_at timestamp default now()
+);
+
+create table if not exists user_tournament_access (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  tournament_id uuid not null references tournaments(id) on delete cascade,
+  role text not null check (role in ('Admin', 'Analyst', 'Viewer')),
+  created_at timestamp default now(),
+  unique(user_id, tournament_id)
+);
+
 create table if not exists teams (
   id uuid primary key default gen_random_uuid(),
-  team_name text unique not null,
+  tournament_id uuid references tournaments(id) on delete set null,
+  team_name text not null,
   short_name text,
   primary_color text,
   secondary_color text,
@@ -13,7 +32,8 @@ create table if not exists teams (
 
 create table if not exists venues (
   id uuid primary key default gen_random_uuid(),
-  venue_name text unique not null,
+  tournament_id uuid references tournaments(id) on delete set null,
+  venue_name text not null,
   city text,
   country text,
   created_at timestamp default now()
@@ -21,6 +41,7 @@ create table if not exists venues (
 
 create table if not exists players (
   id uuid primary key default gen_random_uuid(),
+  tournament_id uuid references tournaments(id) on delete set null,
   player_name text not null,
   team_id uuid references teams(id) on delete set null,
   role text,
@@ -29,17 +50,24 @@ create table if not exists players (
   created_at timestamp default now()
 );
 
-create table if not exists tournaments (
+create table if not exists league_settings (
   id uuid primary key default gen_random_uuid(),
-  tournament_name text,
-  season text,
-  start_date date,
-  end_date date,
+  league_id text unique not null,
+  league_name text not null,
+  short_label text not null,
+  season text not null,
+  description text not null,
+  dashboard_href text not null,
+  primary_color text not null,
+  secondary_color text not null,
+  accent_color text not null,
+  is_active boolean not null default true,
   created_at timestamp default now()
 );
 
 create table if not exists matches (
   id uuid primary key default gen_random_uuid(),
+  tournament_id uuid references tournaments(id) on delete set null,
   match_date date,
   season text,
   tournament text,
@@ -69,6 +97,7 @@ create table if not exists matches (
 
 create table if not exists player_match_stats (
   id uuid primary key default gen_random_uuid(),
+  tournament_id uuid references tournaments(id) on delete set null,
   match_id uuid references matches(id) on delete cascade,
   player_id uuid references players(id),
   team_id uuid references teams(id),
@@ -93,6 +122,7 @@ create table if not exists player_match_stats (
 
 create table if not exists reports (
   id uuid primary key default gen_random_uuid(),
+  tournament_id uuid references tournaments(id) on delete set null,
   match_id uuid references matches(id) on delete cascade,
   report_title text,
   report_json jsonb,
@@ -101,6 +131,7 @@ create table if not exists reports (
 
 create table if not exists match_imports (
   id uuid primary key default gen_random_uuid(),
+  tournament_id uuid references tournaments(id) on delete set null,
   match_id uuid references matches(id) on delete set null,
   import_type text,
   raw_text text,
@@ -114,11 +145,18 @@ create index if not exists idx_matches_team_a_id on matches(team_a_id);
 create index if not exists idx_matches_team_b_id on matches(team_b_id);
 create index if not exists idx_matches_winner_id on matches(winner_id);
 create index if not exists idx_matches_venue_id on matches(venue_id);
+create index if not exists idx_matches_tournament_id on matches(tournament_id);
+create index if not exists idx_teams_tournament_id on teams(tournament_id);
+create index if not exists idx_venues_tournament_id on venues(tournament_id);
+create index if not exists idx_players_tournament_id on players(tournament_id);
 create index if not exists idx_matches_tournament on matches(tournament);
 create index if not exists idx_matches_season on matches(season);
 create index if not exists idx_player_match_stats_player_id on player_match_stats(player_id);
 create index if not exists idx_player_match_stats_match_id on player_match_stats(match_id);
 create index if not exists idx_player_match_stats_team_id on player_match_stats(team_id);
+create index if not exists idx_player_match_stats_tournament_id on player_match_stats(tournament_id);
+create unique index if not exists teams_tournament_name_key on teams(tournament_id, lower(team_name));
+create unique index if not exists venues_tournament_name_key on venues(tournament_id, lower(venue_name));
 
 create or replace view team_summary_view as
 with team_matches as (

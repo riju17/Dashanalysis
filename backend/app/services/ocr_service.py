@@ -5,6 +5,7 @@ from io import BytesIO
 from typing import Any, Optional
 
 from PIL import Image, ImageOps, ImageFilter
+from app.core.config import settings
 
 try:  # Optional acceleration / OCR support
     import cv2  # type: ignore
@@ -151,6 +152,8 @@ class OCRService:
         confidence_scores: list[float] = []
         try:
             document = fitz.open(stream=content, filetype="pdf")
+            if document.page_count > settings.max_pdf_pages:
+                return OCRResult(text="", confidence=0.0, warnings=[f"PDF exceeds the {settings.max_pdf_pages}-page limit."])
             for page_index, page in enumerate(document):
                 page_text = page.get_text("text").strip()
                 if page_text:

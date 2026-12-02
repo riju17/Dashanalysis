@@ -71,7 +71,17 @@ class SchemaValidationServiceTests(unittest.TestCase):
 
         self.assertEqual(
             fake_client.tables,
-            ["teams", "venues", "players", "matches", "player_match_stats", "reports", "match_imports"],
+            [
+                "tournaments",
+                "teams",
+                "venues",
+                "players",
+                "matches",
+                "player_match_stats",
+                "reports",
+                "match_imports",
+                "user_tournament_access",
+            ],
         )
 
     def test_validate_raises_in_production_when_schema_read_fails(self):

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app.api.deps import require_role
 from app.data.store import store
@@ -13,8 +13,8 @@ router = APIRouter()
 
 
 @router.get("", response_model=list[VenueResponse])
-def list_venues():
-    return store.list("venues")
+def list_venues(limit: int = Query(default=500, ge=1, le=2000), offset: int = Query(default=0, ge=0), tournament_id: str | None = None):
+    return store.list("venues", limit=limit, offset=offset, tournament_id=tournament_id)
 
 
 @router.post("", response_model=VenueResponse, status_code=status.HTTP_201_CREATED)

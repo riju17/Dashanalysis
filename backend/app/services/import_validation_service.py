@@ -4,10 +4,7 @@ from typing import Any
 from typing import Optional
 
 from app.utils.cricket_calculations import parse_overs_to_balls, safe_divide
-
-
-def _normalize_name(value: str) -> str:
-    return " ".join((value or "").strip().lower().split())
+from app.utils.text import normalize_name as _normalize_name
 
 
 def _find_team_by_name(teams: list[dict[str, Any]], team_name: str) -> Optional[dict[str, Any]]:
@@ -114,7 +111,7 @@ class ImportValidationService:
         balls = round((overs - whole) * 10)
         if balls < 0:
             return False
-        return balls < 10
+        return balls < 6
 
     def merge_warnings(self, parsed_json: dict[str, Any], warnings: list[str]) -> dict[str, Any]:
         merged = dict(parsed_json)

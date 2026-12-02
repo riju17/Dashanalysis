@@ -4,8 +4,10 @@ backend/.env
 frontend/.env.local
 frontend/.next
 frontend/node_modules
+node_modules/
 backend/__pycache__/
 frontend/__pycache__/
+*.tsbuildinfo
 *.pyc
 *.pyo
 *.pyd

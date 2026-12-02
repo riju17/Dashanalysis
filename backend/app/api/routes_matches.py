@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app.api.deps import require_role
 from app.data.store import store
@@ -13,8 +13,8 @@ router = APIRouter()
 
 
 @router.get("", response_model=list[MatchResponse])
-def list_matches():
-    return store.list("matches")
+def list_matches(limit: int = Query(default=500, ge=1, le=2000), offset: int = Query(default=0, ge=0), tournament_id: str | None = None):
+    return store.list("matches", limit=limit, offset=offset, tournament_id=tournament_id)
 
 
 @router.post("", response_model=MatchResponse, status_code=status.HTTP_201_CREATED)
@@ -65,5 +65,5 @@ def create_player_stats(match_id: str, payload: list[PlayerMatchStatCreate], x_u
 
 
 @router.get("/{match_id}/player-stats", response_model=list[PlayerMatchStatResponse])
-def get_player_stats(match_id: str):
-    return store.filter("player_match_stats", match_id=match_id)
+def get_player_stats(match_id: str, limit: int = Query(default=500, ge=1, le=2000), offset: int = Query(default=0, ge=0)):
+    return store.filter("player_match_stats", match_id=match_id)[offset : offset + limit]

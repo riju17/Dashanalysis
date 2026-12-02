@@ -7,6 +7,8 @@ from urllib.parse import urlparse
 
 import requests
 
+from app.core.config import settings
+
 try:
     from bs4 import BeautifulSoup
 except Exception:  # pragma: no cover - optional dependency
@@ -25,8 +27,19 @@ class ScorecardScraper:
     def scrape(self, url: str) -> ScrapeResult:
         warnings: list[str] = []
         try:
-            response = requests.get(url, timeout=20, headers={"User-Agent": "StatStrike/1.0"})
+            response = requests.get(url, timeout=(5, 20), headers={"User-Agent": "StatStrike/1.0"}, allow_redirects=False, stream=True)
             response.raise_for_status()
+            content_length = int(response.headers.get("content-length", "0") or 0)
+            if content_length > settings.max_upload_bytes:
+                raise ValueError("scorecard response is too large")
+            chunks: list[bytes] = []
+            total = 0
+            for chunk in response.iter_content(chunk_size=64 * 1024):
+                total += len(chunk)
+                if total > settings.max_upload_bytes:
+                    raise ValueError("scorecard response is too large")
+                chunks.append(chunk)
+            response._content = b"".join(chunks)
         except Exception as exc:
             return ScrapeResult(raw_text="", title="", warnings=[f"Unable to fetch scorecard URL: {exc}"], metadata={"url": url})
 

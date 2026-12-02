@@ -171,6 +171,40 @@ class TournamentScopingTests(unittest.TestCase):
         self.assertEqual(team["tournament_id"], "tournament-1")
         self.assertEqual(fake_client.tables["teams"].rows[0]["tournament_id"], "tournament-1")
 
+    def test_mpt20_and_apl_data_do_not_overlap_and_do_not_delete_each_other(self):
+        from app.services.validation_service import validate_match_payload, validate_team_payload
+        from fastapi import HTTPException
+
+        mpt20 = store.insert(
+            "tournaments",
+            {"id": "t-mpt20", "name": "MPT20 2026", "season": "2026", "slug": "mpt20-2026", "is_active": True},
+        )
+        apl = store.insert(
+            "tournaments",
+            {"id": "t-apl", "name": "Assam Premier League", "season": "2026", "slug": "apl-2026", "is_active": True},
+        )
+        mp_team = store.insert("teams", {"team_name": "Bhopal Leopards", "tournament_id": mpt20["id"]})
+        mp_venue = store.insert("venues", {"venue_name": "Holkar Stadium", "tournament_id": mpt20["id"]})
+
+        # Same team name allowed in a different tournament (APL)
+        validate_team_payload({"team_name": "Bhopal Leopards", "tournament_id": apl["id"]})
+        apl_team = store.insert("teams", {"team_name": "Guwahati Strikers", "tournament_id": apl["id"]})
+
+        # Listing by tournament_id keeps both leagues 100% isolated and preserves MPT20 data
+        self.assertEqual([t["team_name"] for t in store.list("teams", tournament_id=mpt20["id"])], ["Bhopal Leopards"])
+        self.assertEqual([t["team_name"] for t in store.list("teams", tournament_id=apl["id"])], ["Guwahati Strikers"])
+
+        # Cross-tournament match linking is blocked
+        with self.assertRaises(HTTPException):
+            validate_match_payload(
+                {
+                    "tournament_id": apl["id"],
+                    "team_a_id": mp_team["id"],
+                    "team_b_id": apl_team["id"],
+                    "venue_id": mp_venue["id"],
+                }
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

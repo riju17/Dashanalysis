@@ -45,7 +45,18 @@ async function proxyRequest(request: NextRequest, params: { path?: string[] }) {
     init.body = await request.arrayBuffer();
   }
 
-  const upstreamResponse = await fetch(targetUrl, init);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 30_000);
+  init.signal = controller.signal;
+  let upstreamResponse: Response;
+  try {
+    upstreamResponse = await fetch(targetUrl, init);
+  } catch (error) {
+    const detail = error instanceof Error && error.name === "AbortError" ? "Backend request timed out." : "Backend request failed.";
+    return NextResponse.json({ detail }, { status: 504 });
+  } finally {
+    clearTimeout(timeout);
+  }
   const responseHeaders = new Headers(upstreamResponse.headers);
   responseHeaders.delete("content-length");
   responseHeaders.delete("content-encoding");
@@ -56,26 +67,26 @@ async function proxyRequest(request: NextRequest, params: { path?: string[] }) {
   });
 }
 
-export async function GET(request: NextRequest, context: { params: { path?: string[] } }) {
-  return proxyRequest(request, context.params);
+export async function GET(request: NextRequest, context: { params: Promise<{ path?: string[] }> }) {
+  return proxyRequest(request, await context.params);
 }
 
-export async function POST(request: NextRequest, context: { params: { path?: string[] } }) {
-  return proxyRequest(request, context.params);
+export async function POST(request: NextRequest, context: { params: Promise<{ path?: string[] }> }) {
+  return proxyRequest(request, await context.params);
 }
 
-export async function PUT(request: NextRequest, context: { params: { path?: string[] } }) {
-  return proxyRequest(request, context.params);
+export async function PUT(request: NextRequest, context: { params: Promise<{ path?: string[] }> }) {
+  return proxyRequest(request, await context.params);
 }
 
-export async function PATCH(request: NextRequest, context: { params: { path?: string[] } }) {
-  return proxyRequest(request, context.params);
+export async function PATCH(request: NextRequest, context: { params: Promise<{ path?: string[] }> }) {
+  return proxyRequest(request, await context.params);
 }
 
-export async function DELETE(request: NextRequest, context: { params: { path?: string[] } }) {
-  return proxyRequest(request, context.params);
+export async function DELETE(request: NextRequest, context: { params: Promise<{ path?: string[] }> }) {
+  return proxyRequest(request, await context.params);
 }
 
-export async function OPTIONS(request: NextRequest, context: { params: { path?: string[] } }) {
-  return proxyRequest(request, context.params);
+export async function OPTIONS(request: NextRequest, context: { params: Promise<{ path?: string[] }> }) {
+  return proxyRequest(request, await context.params);
 }

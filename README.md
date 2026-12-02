@@ -37,6 +37,9 @@ Create `backend/.env` from `backend/.env.example` and set:
 - `APP_NAME`
 - `APP_ENV`
 - `ALLOWED_ORIGINS`
+- `ALLOW_DEV_ROLE_HEADER` — development-only compatibility switch; set to `false` outside local development.
+- `MAX_UPLOAD_BYTES`, `MAX_UPLOAD_FILES`, `MAX_PDF_PAGES` — import resource limits.
+- `ALLOWED_IMPORT_HOSTS` — optional comma-separated scorecard host allowlist.
 
 Backend data access is now **Supabase-first**:
 
@@ -194,11 +197,20 @@ Core formulas are implemented in `backend/app/utils/cricket_calculations.py`.
 
 ## Authentication and Roles
 
-Supabase Auth is the intended auth provider. The backend currently supports role gating via the `X-User-Role` header:
+Supabase Auth is required for production writes. The backend validates `Authorization: Bearer <token>` with Supabase and reads the role from user/app metadata:
 
 - `Admin` — full access
 - `Analyst` — add matches, stats, analytics, and reports
 - `Viewer` — read-only
+
+For local development only, `ALLOW_DEV_ROLE_HEADER=true` permits the legacy `X-User-Role` header. Do not enable this in production. List endpoints support bounded pagination with `limit` and `offset`, and tournament-scoped reads with `tournament_id`.
+
+### Admin login setup
+
+1. Add `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, and `APP_ENV=production` to the deployed environments.
+2. Create the first email/password user in Supabase Dashboard → Authentication → Users.
+3. Run `supabase/admin_setup.sql` after replacing the placeholder email. This assigns `role=Admin` in `raw_app_meta_data`.
+4. Open `/admin/login` and sign in with that account. The frontend sends the Supabase bearer token to the backend; the backend verifies it and rejects non-admin access to admin settings.
 
 ## Theme System
 

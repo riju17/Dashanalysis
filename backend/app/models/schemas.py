@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 
 
 class TeamBase(BaseModel):
+    tournament_id: Optional[UUID] = None
     team_name: str
     short_name: Optional[str] = None
     primary_color: Optional[str] = None
@@ -35,6 +36,7 @@ class TeamResponse(TeamBase):
 
 
 class VenueBase(BaseModel):
+    tournament_id: Optional[UUID] = None
     venue_name: str
     city: Optional[str] = None
     country: Optional[str] = None
@@ -50,6 +52,7 @@ class VenueResponse(VenueBase):
 
 
 class PlayerBase(BaseModel):
+    tournament_id: Optional[UUID] = None
     player_name: str
     team_id: UUID
     role: Optional[str] = None
@@ -67,6 +70,7 @@ class PlayerResponse(PlayerBase):
 
 
 class MatchBase(BaseModel):
+    tournament_id: Optional[UUID] = None
     match_date: date
     season: str
     tournament: str
@@ -103,7 +107,7 @@ class MatchResponse(MatchBase):
 
 
 class PlayerMatchStatBase(BaseModel):
-    match_id: UUID
+    tournament_id: Optional[UUID] = None
     player_id: UUID
     team_id: UUID
     batting_position: Optional[int] = None
@@ -129,6 +133,7 @@ class PlayerMatchStatCreate(PlayerMatchStatBase):
 
 
 class PlayerMatchStatResponse(PlayerMatchStatBase):
+    match_id: UUID
     id: UUID
     created_at: datetime
 
@@ -141,6 +146,28 @@ class TournamentBase(BaseModel):
 
 
 class TournamentResponse(TournamentBase):
+    id: UUID
+    created_at: datetime
+
+
+class LeagueSettingBase(BaseModel):
+    league_id: str
+    league_name: str
+    short_label: str
+    season: str
+    description: str
+    dashboard_href: str
+    primary_color: str
+    secondary_color: str
+    accent_color: str
+    is_active: bool = True
+
+
+class LeagueSettingUpdate(BaseModel):
+    is_active: Optional[bool] = None
+
+
+class LeagueSettingResponse(LeagueSettingBase):
     id: UUID
     created_at: datetime
 

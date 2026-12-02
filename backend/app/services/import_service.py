@@ -5,16 +5,21 @@ from pathlib import Path
 from typing import Any
 from typing import Optional
 from uuid import UUID
+from urllib.parse import urlparse
+import ipaddress
+import socket
 
 from fastapi import HTTPException, UploadFile, status
 
 from app.data.store import store
+from app.core.config import settings
 from app.services.import_validation_service import import_validation_service
 from app.services.ocr_service import ocr_service
 from app.services.report_service import report_service
 from app.services.scorecard_parser import parse_scorecard_text
 from app.services.scorecard_scraper import scorecard_scraper
 from app.utils.cricket_calculations import derive_match_result
+from app.utils.text import normalize_name
 
 
 TEAM_THEME_FALLBACKS = [
@@ -32,7 +37,23 @@ TEAM_THEME_FALLBACKS = [
 
 
 def _normalize_name(value: str) -> str:
-    return " ".join((value or "").strip().lower().split())
+    return normalize_name(value)
+
+
+def _validate_import_url(url: str) -> str:
+    parsed = urlparse(url)
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        raise HTTPException(status_code=400, detail="Only http(s) scorecard URLs are allowed.")
+    host = parsed.hostname.lower()
+    if settings.allowed_import_hosts and host not in settings.allowed_import_hosts:
+        raise HTTPException(status_code=400, detail="This scorecard host is not allowlisted.")
+    try:
+        addresses = {ipaddress.ip_address(info[4][0]) for info in socket.getaddrinfo(host, parsed.port or 443)}
+        if any(address.is_private or address.is_loopback or address.is_link_local or address.is_reserved for address in addresses):
+            raise HTTPException(status_code=400, detail="Private or local network URLs are not allowed.")
+    except socket.gaierror as exc:
+        raise HTTPException(status_code=400, detail="Scorecard host could not be resolved.") from exc
+    return url
 
 
 def _normalized_player_key(team_id: str, player_name: str) -> tuple[str, str]:
@@ -40,31 +61,52 @@ def _normalized_player_key(team_id: str, player_name: str) -> tuple[str, str]:
 
 
 class ImportService:
-    async def import_from_screenshots(self, files: list[UploadFile]) -> dict[str, Any]:
+    async def import_from_screenshots(
+        self,
+        files: list[UploadFile],
+        tournament_id: Optional[str] = None,
+    ) -> dict[str, Any]:
         if not files:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="At least one screenshot is required.")
+        if len(files) > settings.max_upload_files:
+            raise HTTPException(status_code=413, detail=f"A maximum of {settings.max_upload_files} files is allowed.")
         text_chunks: list[str] = []
         warnings: list[str] = []
         confidence_scores: list[float] = []
         for file in files:
-            content = await file.read()
+            content = await file.read(settings.max_upload_bytes + 1)
+            if len(content) > settings.max_upload_bytes:
+                raise HTTPException(status_code=413, detail=f"Each upload must be smaller than {settings.max_upload_bytes} bytes.")
             result = ocr_service.extract_text_from_image_bytes(content, filename=file.filename)
             text_chunks.append(f"--- {file.filename or 'screenshot'} ---\n{result.text}")
             warnings.extend(result.warnings)
             confidence_scores.append(result.confidence)
         raw_text = "\n\n".join(text_chunks).strip()
-        return self._create_import_session("screenshot", raw_text, warnings, confidence_scores)
+        return self._create_import_session("screenshot", raw_text, warnings, confidence_scores, tournament_id=tournament_id)
 
-    async def import_from_pdf(self, file: UploadFile) -> dict[str, Any]:
-        content = await file.read()
+    async def import_from_pdf(
+        self,
+        file: UploadFile,
+        tournament_id: Optional[str] = None,
+    ) -> dict[str, Any]:
+        content = await file.read(settings.max_upload_bytes + 1)
+        if len(content) > settings.max_upload_bytes:
+            raise HTTPException(status_code=413, detail=f"Each upload must be smaller than {settings.max_upload_bytes} bytes.")
         result = ocr_service.extract_text_from_pdf_bytes(content, filename=file.filename)
         raw_text = result.text.strip()
         warnings = list(result.warnings)
-        return self._create_import_session("pdf", raw_text, warnings, [result.confidence])
+        return self._create_import_session("pdf", raw_text, warnings, [result.confidence], tournament_id=tournament_id)
 
-    def import_from_url(self, url: str) -> dict[str, Any]:
+    def import_from_url(self, url: str, tournament_id: Optional[str] = None) -> dict[str, Any]:
+        url = _validate_import_url(url)
         scrape_result = scorecard_scraper.scrape(url)
-        return self._create_import_session("url", scrape_result.raw_text, scrape_result.warnings, [0.9 if scrape_result.raw_text else 0.0])
+        return self._create_import_session(
+            "url",
+            scrape_result.raw_text,
+            scrape_result.warnings,
+            [0.9 if scrape_result.raw_text else 0.0],
+            tournament_id=tournament_id,
+        )
 
     def get_import(self, import_id: str):
         record = store.get("match_imports", import_id)
@@ -96,10 +138,16 @@ class ImportService:
 
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Import session not found for match")
 
-    def confirm_import(self, import_id: str, parsed_json: dict[str, Any]) -> dict[str, Any]:
+    def confirm_import(
+        self,
+        import_id: str,
+        parsed_json: dict[str, Any],
+        tournament_id: Optional[str] = None,
+    ) -> dict[str, Any]:
         record = self.get_import(import_id)
-        teams = store.list("teams")
-        players = store.list("players")
+        resolved_tournament_id = str(tournament_id or record.get("tournament_id") or "") or None
+        teams = store.list("teams", tournament_id=resolved_tournament_id)
+        players = store.list("players", tournament_id=resolved_tournament_id)
 
         parsed_json = self._normalize_parsed_json(parsed_json)
         warnings = import_validation_service.validate(parsed_json, teams, players)
@@ -112,29 +160,56 @@ class ImportService:
         innings = parsed_json["innings"]
         first_innings = innings[0]
         second_innings = innings[1] if len(innings) > 1 else {}
+        tournament_context = self._default_tournament_context(resolved_tournament_id)
+        resolved_tournament_id = resolved_tournament_id or tournament_context.get("tournament_id") or None
 
-        team_a = self._create_or_find_team(first_innings.get("team_name", "Team A"))
+        team_a = self._create_or_find_team(first_innings.get("team_name", "Team A"), resolved_tournament_id)
         team_b_name = second_innings.get("team_name") or self._infer_opponent_team_name(team_a["id"], teams)
-        team_b = self._create_or_find_team(team_b_name or "Team B")
+        team_b = self._create_or_find_team(team_b_name or "Team B", resolved_tournament_id)
 
-        venue = self._create_or_find_venue(match_details.get("venue", ""), match_details.get("city", ""))
-        match_number = match_details.get("match_number") or self._next_match_number()
+        venue = self._create_or_find_venue(
+            match_details.get("venue", ""),
+            match_details.get("city", ""),
+            resolved_tournament_id,
+            tournament_label=tournament_context.get("short_label") or tournament_context.get("tournament"),
+        )
+        match_number = match_details.get("match_number") or self._next_match_number(resolved_tournament_id)
         winner_name = parsed_json.get("result", {}).get("winner") or ""
         loser_name = parsed_json.get("result", {}).get("loser") or ""
-        winner_team = self._create_or_find_team(winner_name) if winner_name else None
-        loser_team = self._create_or_find_team(loser_name) if loser_name else None
+        winner_team = self._create_or_find_team(winner_name, resolved_tournament_id) if winner_name else None
+        loser_team = self._create_or_find_team(loser_name, resolved_tournament_id) if loser_name else None
 
-        toss_winner = self._create_or_find_team(match_details.get("toss_winner", "")) if match_details.get("toss_winner") else None
-        player_of_match = self._create_or_find_player(
-            match_details.get("player_of_match", ""),
-            winner_team["id"] if winner_team else team_a["id"],
-        ) if match_details.get("player_of_match") else None
+        toss_winner = (
+            self._create_or_find_team(match_details.get("toss_winner", ""), resolved_tournament_id)
+            if match_details.get("toss_winner")
+            else None
+        )
+        player_of_match = None
+        if match_details.get("player_of_match"):
+            player_of_match_name = match_details.get("player_of_match", "")
+            existing_player = next(
+                (
+                    player
+                    for player in store.list("players", tournament_id=resolved_tournament_id)
+                    if _normalize_name(player.get("player_name", "")) == _normalize_name(player_of_match_name)
+                ),
+                None,
+            )
+            if existing_player:
+                player_of_match = existing_player
+            else:
+                player_of_match = self._create_or_find_player(
+                    player_of_match_name,
+                    winner_team["id"] if winner_team else team_a["id"],
+                    resolved_tournament_id,
+                )
 
         result_payload = self._result_payload(first_innings, second_innings, parsed_json.get("result", {}), team_a["id"], team_b["id"])
         match_payload = {
+            "tournament_id": resolved_tournament_id,
             "match_date": self._parse_date(match_details.get("match_date")),
-            "season": "2026",
-            "tournament": "MPt20",
+            "season": match_details.get("season") or tournament_context["season"],
+            "tournament": match_details.get("tournament") or tournament_context["tournament"],
             "match_number": match_number,
             "team_a_id": team_a["id"],
             "team_b_id": team_b["id"],
@@ -266,32 +341,39 @@ class ImportService:
             "updated_rows": updated_rows,
         }
 
-    def _create_import_session(self, import_type: str, raw_text: str, warnings: list[str], confidence_scores: list[float]) -> dict[str, Any]:
+    def _create_import_session(
+        self,
+        import_type: str,
+        raw_text: str,
+        warnings: list[str],
+        confidence_scores: list[float],
+        tournament_id: Optional[str] = None,
+    ) -> dict[str, Any]:
         parsed_json = parse_scorecard_text(raw_text or "")
         parsed_json = self._normalize_parsed_json(parsed_json)
 
-        teams = store.list("teams")
-        players = store.list("players")
+        teams = store.list("teams", tournament_id=tournament_id)
+        players = store.list("players", tournament_id=tournament_id)
         validation_warnings = import_validation_service.validate(parsed_json, teams, players)
         parsed_json = import_validation_service.merge_warnings(parsed_json, warnings + validation_warnings)
 
         if not parsed_json["match_details"].get("match_number"):
-            parsed_json["match_details"]["match_number"] = self._next_match_number()
+            parsed_json["match_details"]["match_number"] = self._next_match_number(tournament_id)
 
         confidence_values = [score for score in confidence_scores if isinstance(score, (int, float))]
         if confidence_values:
             parsed_json["confidence_score"] = round((parsed_json.get("confidence_score", 0.0) + sum(confidence_values) / len(confidence_values)) / 2, 3)
 
-        record = store.insert(
-            "match_imports",
-            {
-                "import_type": import_type,
-                "raw_text": raw_text,
-                "parsed_json": parsed_json,
-                "confidence_score": parsed_json.get("confidence_score", 0.0),
-                "status": "review_pending",
-            },
-        )
+        insert_payload: dict[str, Any] = {
+            "import_type": import_type,
+            "raw_text": raw_text,
+            "parsed_json": parsed_json,
+            "confidence_score": parsed_json.get("confidence_score", 0.0),
+            "status": "review_pending",
+        }
+        if tournament_id:
+            insert_payload["tournament_id"] = tournament_id
+        record = store.insert("match_imports", insert_payload)
         return record
 
     def _normalize_parsed_json(self, parsed_json: dict[str, Any]) -> dict[str, Any]:
@@ -459,45 +541,78 @@ class ImportService:
                 lookup[key] = dismissal
         return lookup
 
-    def _create_or_find_team(self, team_name: str) -> dict[str, Any]:
+    def _create_or_find_team(self, team_name: str, tournament_id: Optional[str] = None) -> dict[str, Any]:
         normalized = _normalize_name(team_name)
-        existing = next((team for team in store.list("teams") if _normalize_name(team.get("team_name", "")) == normalized), None)
+        scoped_teams = store.list("teams", tournament_id=tournament_id)
+        existing = next((team for team in scoped_teams if _normalize_name(team.get("team_name", "")) == normalized), None)
         if existing:
             return existing
-        index = len(store.list("teams")) % len(TEAM_THEME_FALLBACKS)
+        index = len(scoped_teams) % len(TEAM_THEME_FALLBACKS)
         primary, secondary, accent = TEAM_THEME_FALLBACKS[index]
-        return store.insert(
-            "teams",
-            {
-                "team_name": team_name,
-                "short_name": "".join(part[0] for part in team_name.split()[:3]).upper(),
-                "primary_color": primary,
-                "secondary_color": secondary,
-                "accent_color": accent,
-                "logo_url": None,
-            },
-        )
+        payload: dict[str, Any] = {
+            "team_name": team_name,
+            "short_name": "".join(part[0] for part in team_name.split()[:3]).upper(),
+            "primary_color": primary,
+            "secondary_color": secondary,
+            "accent_color": accent,
+            "logo_url": None,
+        }
+        if tournament_id:
+            payload["tournament_id"] = tournament_id
+        return store.insert("teams", payload)
 
-    def _create_or_find_venue(self, venue_name: str, city: str = "") -> dict[str, Any]:
-        normalized = _normalize_name(venue_name)
-        existing = next((venue for venue in store.list("venues") if _normalize_name(venue.get("venue_name", "")) == normalized), None)
-        if existing:
-            return existing
-        return store.insert(
-            "venues",
-            {
-                "venue_name": venue_name or "Unknown Venue",
-                "city": city or None,
-                "country": "India" if city else None,
-            },
+    def _create_or_find_venue(
+        self,
+        venue_name: str,
+        city: str = "",
+        tournament_id: Optional[str] = None,
+        tournament_label: Optional[str] = None,
+    ) -> dict[str, Any]:
+        cleaned_name = (venue_name or "Unknown Venue").strip()
+        normalized = _normalize_name(cleaned_name)
+        scoped_venues = store.list("venues", tournament_id=tournament_id)
+        existing_in_tournament = next(
+            (venue for venue in scoped_venues if _normalize_name(venue.get("venue_name", "")) == normalized),
+            None,
         )
+        if existing_in_tournament:
+            return existing_in_tournament
 
-    def _create_or_find_player(self, player_name: str, team_id: str) -> dict[str, Any]:
+        # Respect live DB UNIQUE(venue_name) constraint without colliding across tournaments.
+        all_venues = store.list("venues")
+        if any(_normalize_name(venue.get("venue_name", "")) == normalized for venue in all_venues):
+            suffix = (tournament_label or str(tournament_id or "")[:6]).strip()
+            candidate = f"{cleaned_name} ({suffix})" if suffix else f"{cleaned_name} (League)"
+            candidate_norm = _normalize_name(candidate)
+            existing_suffixed = next(
+                (venue for venue in scoped_venues if _normalize_name(venue.get("venue_name", "")) == candidate_norm),
+                None,
+            )
+            if existing_suffixed:
+                return existing_suffixed
+            cleaned_name = candidate
+
+        payload: dict[str, Any] = {
+            "venue_name": cleaned_name,
+            "city": city or None,
+            "country": "India" if city else None,
+        }
+        if tournament_id:
+            payload["tournament_id"] = tournament_id
+        return store.insert("venues", payload)
+
+    def _create_or_find_player(
+        self,
+        player_name: str,
+        team_id: str,
+        tournament_id: Optional[str] = None,
+    ) -> dict[str, Any]:
         normalized = _normalize_name(player_name)
+        scoped_players = store.list("players", tournament_id=tournament_id)
         existing = next(
             (
                 player
-                for player in store.list("players")
+                for player in scoped_players
                 if _normalize_name(player.get("player_name", "")) == normalized and str(player.get("team_id")) == str(team_id)
             ),
             None,
@@ -506,19 +621,47 @@ class ImportService:
             return existing
 
         role = "All-rounder"
-        team_players = store.filter("players", team_id=team_id)
+        team_players = [p for p in scoped_players if str(p.get("team_id")) == str(team_id)]
         if not team_players:
             role = "Batter"
-        return store.insert(
-            "players",
-            {
-                "player_name": player_name,
-                "team_id": team_id,
-                "role": role,
-                "batting_style": "Right-hand bat",
-                "bowling_style": "Right-arm medium",
-            },
-        )
+        payload: dict[str, Any] = {
+            "player_name": player_name,
+            "team_id": team_id,
+            "role": role,
+            "batting_style": "Right-hand bat",
+            "bowling_style": "Right-arm medium",
+        }
+        if tournament_id:
+            payload["tournament_id"] = tournament_id
+        return store.insert("players", payload)
+
+    def _default_tournament_context(self, tournament_id: Optional[str] = None) -> dict[str, str]:
+        if tournament_id:
+            selected = store.get("tournaments", tournament_id)
+            if selected:
+                name = str(selected.get("name") or selected.get("tournament_name") or selected.get("slug") or "")
+                return {
+                    "tournament_id": str(selected["id"]),
+                    "season": str(selected.get("season") or ""),
+                    "tournament": name,
+                    "short_label": str(selected.get("slug") or name).split("-")[0].upper()[:12],
+                }
+        tournaments = store.list("tournaments")
+        active_tournament = next((tournament for tournament in tournaments if tournament.get("is_active", True)), None)
+        if active_tournament:
+            name = str(active_tournament.get("name") or active_tournament.get("tournament_name") or active_tournament.get("slug") or "")
+            return {
+                "tournament_id": str(active_tournament["id"]),
+                "season": str(active_tournament.get("season") or ""),
+                "tournament": name,
+                "short_label": str(active_tournament.get("slug") or name).split("-")[0].upper()[:12],
+            }
+        return {
+            "tournament_id": "",
+            "season": str(datetime.utcnow().year),
+            "tournament": "Unknown Tournament",
+            "short_label": "",
+        }
 
     def _result_payload(self, first_innings: dict[str, Any], second_innings: dict[str, Any], result: dict[str, Any], team_a_id: str, team_b_id: str):
         return derive_match_result(
@@ -561,8 +704,8 @@ class ImportService:
                 continue
         return value
 
-    def _next_match_number(self) -> int:
-        matches = store.list("matches")
+    def _next_match_number(self, tournament_id: Optional[str] = None) -> int:
+        matches = store.list("matches", tournament_id=tournament_id)
         if not matches:
             return 1
         numbers = [int(match.get("match_number", 0) or 0) for match in matches]

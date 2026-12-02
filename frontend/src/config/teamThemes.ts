@@ -88,6 +88,17 @@ export const teamThemes: Record<string, TeamTheme> = {
     border: "rgba(134,239,172,0.55)",
     ringGradient: "conic-gradient(from 180deg, #14532D, #86EFAC, #22C55E, #14532D)",
   },
+  "Chambal Ghariyal": {
+    teamName: "Chambal Ghariyal",
+    primary: "#14532D",
+    secondary: "#86EFAC",
+    accent: "#22C55E",
+    gradient: "linear-gradient(135deg, rgba(20,83,45,0.95), rgba(134,239,172,0.9))",
+    glow: "rgba(20,83,45,0.4)",
+    darkBackground: "rgba(8,24,22,0.92)",
+    border: "rgba(134,239,172,0.55)",
+    ringGradient: "conic-gradient(from 180deg, #14532D, #86EFAC, #22C55E, #14532D)",
+  },
   "Rewa Jaguars": {
     teamName: "Rewa Jaguars",
     primary: "#F97316",
@@ -125,9 +136,76 @@ export const teamThemes: Record<string, TeamTheme> = {
 
 export const teamThemeNames = Object.keys(teamThemes);
 
-export const getTeamTheme = (teamName?: string | null) => {
-  if (!teamName || !teamThemes[teamName]) {
-    return teamThemes["Indore Pink Panthers"];
+type CustomTeamColorInput = {
+  team_name?: string | null;
+  primary_color?: string | null;
+  secondary_color?: string | null;
+  accent_color?: string | null;
+};
+
+const dynamicTeamThemes = new Map<string, TeamTheme>();
+
+function hexToRgba(hex: string, alpha: number): string {
+  const clean = hex.trim().replace(/^#/, "");
+  if (!/^[0-9a-fA-F]{3}$|^[0-9a-fA-F]{6}$/.test(clean)) {
+    return `rgba(56,189,248,${alpha})`;
   }
-  return teamThemes[teamName];
+  const full = clean.length === 3 ? clean.split("").map((ch) => ch + ch).join("") : clean;
+  const r = Number.parseInt(full.slice(0, 2), 16);
+  const g = Number.parseInt(full.slice(2, 4), 16);
+  const b = Number.parseInt(full.slice(4, 6), 16);
+  return `rgba(${r},${g},${b},${alpha})`;
+}
+
+export function buildTeamTheme(
+  teamName: string,
+  primaryHex?: string | null,
+  secondaryHex?: string | null,
+  accentHex?: string | null,
+): TeamTheme {
+  const primary = primaryHex && primaryHex.startsWith("#") ? primaryHex : "#38BDF8";
+  const secondary = secondaryHex && secondaryHex.startsWith("#") ? secondaryHex : "#1E3A8A";
+  const accent = accentHex && accentHex.startsWith("#") ? accentHex : "#93C5FD";
+  return {
+    teamName,
+    primary,
+    secondary,
+    accent,
+    gradient: `linear-gradient(135deg, ${hexToRgba(primary, 0.95)}, ${hexToRgba(secondary, 0.9)})`,
+    glow: hexToRgba(primary, 0.42),
+    darkBackground: "rgba(10,16,32,0.92)",
+    border: hexToRgba(accent, 0.55),
+    ringGradient: `conic-gradient(from 180deg, ${primary}, ${secondary}, ${accent}, ${primary})`,
+  };
+}
+
+export function registerTeamThemes(teams: CustomTeamColorInput[] | null | undefined) {
+  if (!Array.isArray(teams)) return;
+  for (const team of teams) {
+    const name = (team.team_name || "").trim();
+    if (!name) continue;
+    if (team.primary_color || team.secondary_color || team.accent_color) {
+      dynamicTeamThemes.set(
+        name.toLowerCase(),
+        buildTeamTheme(name, team.primary_color, team.secondary_color, team.accent_color),
+      );
+    }
+  }
+}
+
+export const getTeamTheme = (teamName?: string | null, custom?: CustomTeamColorInput | null): TeamTheme => {
+  if (custom && (custom.primary_color || custom.secondary_color || custom.accent_color)) {
+    return buildTeamTheme(
+      teamName || custom.team_name || "Team",
+      custom.primary_color,
+      custom.secondary_color,
+      custom.accent_color,
+    );
+  }
+  if (teamName) {
+    const registered = dynamicTeamThemes.get(teamName.trim().toLowerCase());
+    if (registered) return registered;
+    if (teamThemes[teamName]) return teamThemes[teamName];
+  }
+  return teamThemes["Indore Pink Panthers"];
 };

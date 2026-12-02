@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { api } from "@/lib/api";
 import { AppShell } from "@/components/layout/AppShell";
 import { GlassCard } from "@/components/ui/GlassCard";
@@ -18,6 +19,16 @@ import type {
 } from "@/types/cricket";
 
 export default function ReportsPage() {
+  return (
+    <Suspense fallback={<Loader />}>
+      <ReportsPageContent />
+    </Suspense>
+  );
+}
+
+function ReportsPageContent() {
+  const searchParams = useSearchParams();
+  const requestedMatchId = searchParams.get("match") || searchParams.get("matchId") || "";
   const [matches, setMatches] = useState<MatchRecord[]>([]);
   const [teams, setTeams] = useState<Team[]>([]);
   const [venues, setVenues] = useState<Venue[]>([]);
@@ -69,6 +80,23 @@ export default function ReportsPage() {
   useEffect(() => {
     load();
   }, []);
+
+  useEffect(() => {
+    if (!matches.length) {
+      return;
+    }
+
+    if (requestedMatchId && matches.some((match) => match.id === requestedMatchId)) {
+      if (selectedMatchId !== requestedMatchId) {
+        setSelectedMatchId(requestedMatchId);
+      }
+      return;
+    }
+
+    if (!selectedMatchId) {
+      setSelectedMatchId(matches[0]?.id || "");
+    }
+  }, [matches, requestedMatchId, selectedMatchId]);
 
   const selectedMatch = useMemo(() => matches.find((match) => match.id === selectedMatchId), [matches, selectedMatchId]);
   const selectedTeams = useMemo(
@@ -132,8 +160,8 @@ export default function ReportsPage() {
       { label: "All spinners", value: "" },
       { label: "CM", value: "CM" },
       { label: "Right arm off spin", value: "Right arm off spin" },
-      { label: "Right arm medium fast", value: "Right arm medium fast" },
       { label: "Right arm leg spin", value: "Right arm leg spin" },
+      { label: "Left arm orthodox spin", value: "Left arm orthodox spin" },
       { label: "Left arm spin", value: "Left arm spin" },
     ],
     [],

@@ -10,6 +10,7 @@ import { GlassCard } from "@/components/ui/GlassCard";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ErrorState } from "@/components/ui/ErrorState";
 import { Loader } from "@/components/ui/Loader";
+import { useTournament } from "@/components/providers/TournamentProvider";
 import type { DashboardData } from "@/types/cricket";
 
 const neutralDashboardTheme = {
@@ -53,59 +54,6 @@ function toSafeNumber(value: unknown, fallback = 0) {
 
 function asSafeArray<T>(value: unknown): T[] {
   return Array.isArray(value) ? (value as T[]) : [];
-}
-
-function normalizeDismissalCategory(dismissal?: string | null) {
-  const normalized = (dismissal || "").replace(/\s+/g, " ").trim().toLowerCase();
-  if (!normalized || normalized.includes("not out")) {
-    return null;
-  }
-  if (normalized.includes("run out")) return "run_out";
-  if (normalized.includes("stump")) return "stumping";
-  if (normalized.includes("hit wicket")) return "hit_wicket";
-  if (normalized.includes("lbw")) return "lbw";
-  if (
-    normalized.includes("caught and bowled") ||
-    normalized.startsWith("c ") ||
-    normalized.startsWith("c&b") ||
-    normalized.startsWith("c & b") ||
-    normalized.startsWith("c and b") ||
-    normalized.includes("catch")
-  ) {
-    return "caught";
-  }
-  if (normalized.startsWith("b ") || normalized === "b" || normalized.includes("bowled")) {
-    return "bowled";
-  }
-  return "other";
-}
-
-async function loadDismissalTotalsFromMatchStats() {
-  const matches = await api.getMatches();
-  const totals = {
-    total: 0,
-    bowled: 0,
-    stumping: 0,
-    caught: 0,
-    lbw: 0,
-    run_out: 0,
-    hit_wicket: 0,
-    other: 0,
-  };
-
-  const settledStats = await Promise.allSettled(matches.map((match) => api.getMatchPlayerStats(match.id)));
-  for (const result of settledStats) {
-    if (result.status !== "fulfilled") continue;
-
-    for (const row of result.value) {
-      const category = normalizeDismissalCategory(row.dismissal);
-      if (!category) continue;
-      totals.total += 1;
-      totals[category] += 1;
-    }
-  }
-
-  return totals;
 }
 
 function buildSafeDashboard(data: DashboardData | null) {
@@ -155,6 +103,7 @@ function ChartSkeleton({ title }: { title: string }) {
 }
 
 export default function DashboardPage() {
+  const { activeTournament, activeTournamentId, loading: tournamentLoading } = useTournament();
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -164,12 +113,13 @@ export default function DashboardPage() {
     setLoading(true);
     setError("");
     try {
-      const dashboard = await api.getDashboard();
-      const dismissalTotals =
-        dashboard.dismissal_totals?.total > 0 ? dashboard.dismissal_totals : await loadDismissalTotalsFromMatchStats();
+      const [nextDashboard] = await Promise.all([
+        api.getDashboard(activeTournamentId),
+        api.getTeams(activeTournamentId).catch(() => []),
+      ]);
       setData({
-        ...dashboard,
-        dismissal_totals: dismissalTotals,
+        ...nextDashboard,
+        dismissal_totals: nextDashboard.dismissal_totals,
       });
     } catch (err) {
       setError("Dashboard data could not be loaded.");
@@ -179,8 +129,9 @@ export default function DashboardPage() {
   };
 
   useEffect(() => {
+    if (tournamentLoading) return;
     load();
-  }, []);
+  }, [activeTournamentId, tournamentLoading]);
 
   const dashboardTotals = [
     { label: "Total Runs", value: dashboard.total_runs.toLocaleString() },
@@ -203,8 +154,12 @@ export default function DashboardPage() {
 
   return (
     <AppShell
-      title="Main Dashboard"
-      subtitle="Completed-match intelligence, team momentum, venue behaviour, and player rankings in one cockpit."
+      title={activeTournament ? `${activeTournament.name} Dashboard` : "Main Dashboard"}
+      subtitle={
+        activeTournament
+          ? `${activeTournament.description || `${activeTournament.name} analytics workspace.`} Completed-match intelligence, team momentum, venue behaviour, and player rankings in one cockpit.`
+          : "Completed-match intelligence, team momentum, venue behaviour, and player rankings in one cockpit."
+      }
       actionLabel="Refresh"
       onAction={load}
     >
@@ -212,6 +167,20 @@ export default function DashboardPage() {
       {error && !loading && <ErrorState message={error} onRetry={load} />}
       {!loading && !error && data && (
         <div className="space-y-6">
+          {activeTournament && (
+            <GlassCard className="border-cyan-300/20 bg-gradient-to-r from-slate-950 via-cyan-950/40 to-slate-950">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <p className="text-xs uppercase tracking-[0.32em] text-cyan-200/70">Active tournament</p>
+                  <h3 className="mt-2 text-lg font-semibold text-white">{activeTournament.name}</h3>
+                  <p className="mt-1 text-sm text-slate-400">{activeTournament.description || "Isolated tournament workspace."}</p>
+                </div>
+                <div className="rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-slate-200">
+                  Season {activeTournament.season}
+                </div>
+              </div>
+            </GlassCard>
+          )}
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <KPICard label="Total Matches" value={dashboard.total_matches} icon={<Activity className="h-4 w-4" />} theme={neutralDashboardTheme} />
             <KPICard label="Total Teams" value={dashboard.total_teams} icon={<Trophy className="h-4 w-4" />} theme={neutralDashboardTheme} />

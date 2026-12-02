@@ -1,4 +1,4 @@
-import { teamThemes } from "@/config/teamThemes";
+import { getTeamTheme } from "@/config/teamThemes";
 import roster from "@/data/mpT20Roster.json";
 import type {
   DashboardData,
@@ -51,10 +51,10 @@ export const demoTeams: Team[] = teamNames.map((teamName, index) => ({
   id: `team-${index + 1}`,
   team_name: teamName,
   short_name: teamShortNames[teamName],
-  primary_color: teamThemes[teamName].primary,
-  secondary_color: teamThemes[teamName].secondary,
-  accent_color: teamThemes[teamName].accent,
-  logo_url: `https://dummyimage.com/128x128/0f172a/${teamThemes[teamName].primary.replace("#", "")}&text=${teamShortNames[teamName]}`,
+  primary_color: getTeamTheme(teamName).primary,
+  secondary_color: getTeamTheme(teamName).secondary,
+  accent_color: getTeamTheme(teamName).accent,
+  logo_url: `https://dummyimage.com/128x128/0f172a/${getTeamTheme(teamName).primary.replace("#", "")}&text=${teamShortNames[teamName]}`,
 }));
 
 export const demoVenues: Venue[] = [

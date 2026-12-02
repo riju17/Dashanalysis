@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/api";
+import { useTournament } from "@/components/providers/TournamentProvider";
 import { GlassCard } from "@/components/ui/GlassCard";
 import { NeonButton } from "@/components/ui/NeonButton";
 import { PlayerStatsForm } from "@/components/forms/PlayerStatsForm";
@@ -124,11 +125,26 @@ function deriveMatchOutcome({
 }
 
 export function MatchEntryForm({ teams, venues, players, onSubmitted }: Props) {
+  const { activeTournament, activeTournamentId } = useTournament();
   const [step, setStep] = useState(0);
-  const [form, setForm] = useState(initialForm);
+  const [form, setForm] = useState(() => ({
+    ...initialForm,
+    season: activeTournament?.season || initialForm.season,
+    tournament: activeTournament?.name || initialForm.tournament,
+  }));
   const [rows, setRows] = useState<PlayerStatRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!activeTournament) return;
+    setForm((current) => ({
+      ...current,
+      season: activeTournament.season || current.season,
+      tournament: activeTournament.name || current.tournament,
+    }));
+  }, [activeTournament]);
 
   const selectedTeams = useMemo(
     () =>
@@ -257,10 +273,12 @@ export function MatchEntryForm({ teams, venues, players, onSubmitted }: Props) {
   const submit = async () => {
     setLoading(true);
     setMessage("");
+    setError("");
     try {
       const noResult = form.result_type === "no_result";
       const payload = {
         ...form,
+        tournament_id: activeTournamentId || undefined,
         team_a_id: form.team_a_id,
         team_b_id: form.team_b_id,
         venue_id: form.venue_id,
@@ -280,15 +298,21 @@ export function MatchEntryForm({ teams, venues, players, onSubmitted }: Props) {
         second_innings_wickets: noResult ? null : form.second_innings_wickets,
         second_innings_overs: noResult ? null : form.second_innings_overs,
       };
-      const match = await api.createMatch(payload);
+      const match = await api.createMatch(payload, activeTournamentId);
       if (rows.length > 0) {
-        await api.createPlayerStats(match.id, rows as any);
+        await api.createPlayerStats(match.id, rows as any, activeTournamentId);
       }
-      setMessage("Match saved successfully.");
+      setMessage(`Match saved to ${activeTournament?.name || "active tournament"}.`);
       onSubmitted?.(match);
-      setForm(initialForm);
+      setForm({
+        ...initialForm,
+        season: activeTournament?.season || initialForm.season,
+        tournament: activeTournament?.name || initialForm.tournament,
+      });
       setRows([]);
       setStep(0);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not save match.");
     } finally {
       setLoading(false);
     }
@@ -296,6 +320,11 @@ export function MatchEntryForm({ teams, venues, players, onSubmitted }: Props) {
 
   return (
     <GlassCard>
+      {error && (
+        <p className="mb-4 rounded-2xl border border-rose-300/20 bg-rose-400/10 px-4 py-3 text-sm text-rose-200">
+          {error}
+        </p>
+      )}
       <div className="mb-6 flex flex-wrap gap-2">
         {steps.map((label, index) => (
           <div
