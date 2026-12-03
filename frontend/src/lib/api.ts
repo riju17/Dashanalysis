@@ -117,6 +117,18 @@ class ApiError extends Error {
   }
 }
 
+async function getResponseErrorMessage(response: Response, fallback: string) {
+  const body = await response.text();
+  if (!body) return fallback;
+
+  try {
+    const payload = JSON.parse(body) as { detail?: string; message?: string };
+    return payload.detail || payload.message || body;
+  } catch {
+    return body;
+  }
+}
+
 function getDirectApiBaseUrl() {
   return process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") || "";
 }
@@ -164,16 +176,7 @@ async function requestOnce<T>(url: string, init?: RequestInit): Promise<T> {
     globalThis.clearTimeout(timeout);
   }
   if (!response.ok) {
-    let errorMessage = `Request failed with status ${response.status}.`;
-    try {
-      const payload = await response.json();
-      errorMessage = payload?.detail || payload?.message || errorMessage;
-    } catch {
-      const text = await response.text();
-      if (text) {
-        errorMessage = text;
-      }
-    }
+    const errorMessage = await getResponseErrorMessage(response, `Request failed with status ${response.status}.`);
     throw new ApiError(errorMessage, response.status);
   }
   const payload = await response.json();
@@ -236,16 +239,7 @@ async function requestBlob(path: string, init?: RequestInit): Promise<Blob> {
         globalThis.clearTimeout(timeout);
       }
       if (!response.ok) {
-        let errorMessage = `Request failed with status ${response.status}.`;
-        try {
-          const payload = await response.json();
-          errorMessage = payload?.detail || payload?.message || errorMessage;
-        } catch {
-          const text = await response.text();
-          if (text) {
-            errorMessage = text;
-          }
-        }
+        const errorMessage = await getResponseErrorMessage(response, `Request failed with status ${response.status}.`);
         throw new Error(errorMessage);
       }
       return response.blob();
