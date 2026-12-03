@@ -42,6 +42,22 @@ def update_team(team_id: str, payload: TeamUpdate, x_user_role: str = Depends(re
     return updated
 
 
+@router.delete("/{team_id}")
+def delete_team(team_id: str, x_user_role: str = Depends(require_role)):
+    team = store.get("teams", team_id)
+    if not team:
+        raise HTTPException(status_code=404, detail="Team not found")
+
+    # Remove dependent records first so this works with foreign-key constraints.
+    for match in store.list("matches"):
+        if team_id in {str(match.get("team_a_id")), str(match.get("team_b_id"))}:
+            store.delete_match_cascade(str(match["id"]))
+    for player in store.filter("players", team_id=team_id):
+        store.delete("players", str(player["id"]))
+    store.delete("teams", team_id)
+    return {"success": True}
+
+
 @router.get("/{team_id}/analytics")
 def team_analytics(team_id: str):
     return analytics_service.team_summary(team_id)

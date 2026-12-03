@@ -492,6 +492,7 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify(payload),
     }),
+  deleteTournament: (tournamentId: string) => request<{ success: boolean }>(`/tournaments/${tournamentId}`, { method: "DELETE" }),
   getAdminTournaments: () => request<TournamentRecord[]>("/admin/tournaments"),
   getAdminAccess: () => request<Array<{ id: string; user_id: string; tournament_id: string; role: string }>>("/admin/access"),
   grantAdminAccess: (payload: { user_id: string; tournament_id: string; role: string }) =>
@@ -659,11 +660,13 @@ export const api = {
     registerTeamThemes([updated]);
     return updated;
   },
+  deleteTeam: (teamId: string) => request<{ success: boolean }>(`/teams/${teamId}`, { method: "DELETE" }),
   createPlayer: async (payload: Record<string, unknown>, tournamentId?: string | null) =>
     request<Player>("/players", {
       method: "POST",
       body: JSON.stringify(withTournamentPayload(payload, tournamentId)),
     }),
+  deletePlayer: (playerId: string) => request<{ success: boolean }>(`/players/${playerId}`, { method: "DELETE" }),
   createPlayersBulk: async (
     payload: {
       team_id: string;
@@ -693,6 +696,7 @@ export const api = {
       method: "POST",
       body: JSON.stringify(withTournamentPayload(payload, tournamentId)),
     }),
+  deleteVenue: (venueId: string) => request<{ success: boolean }>(`/venues/${venueId}`, { method: "DELETE" }),
   deleteMatch: async (matchId: string) =>
     request(`/matches/${matchId}`, { method: "DELETE" }),
   createReport: async (matchId: string) =>

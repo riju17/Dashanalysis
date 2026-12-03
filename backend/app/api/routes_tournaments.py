@@ -137,3 +137,23 @@ def update_tournament(
 
     updated = store.update("tournaments", tournament_id, updates)
     return normalize_tournament(updated or {**existing, **updates})
+
+
+@router.delete("/{tournament_id}")
+def delete_tournament(
+    tournament_id: str,
+    _: str = Depends(require_admin),
+):
+    if not store.get("tournaments", tournament_id):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Tournament not found")
+
+    # Delete children explicitly for databases that do not have cascading FKs.
+    for match in store.list("matches", tournament_id=tournament_id):
+        store.delete_match_cascade(str(match["id"]))
+    for table in ("players", "teams", "venues"):
+        for row in store.list(table, tournament_id=tournament_id):
+            store.delete(table, str(row["id"]))
+    for grant in store.filter("user_tournament_access", tournament_id=tournament_id):
+        store.delete("user_tournament_access", str(grant["id"]))
+    store.delete("tournaments", tournament_id)
+    return {"success": True}

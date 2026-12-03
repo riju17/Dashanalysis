@@ -31,6 +31,17 @@ def get_venue(venue_id: str):
     return venue
 
 
+@router.delete("/{venue_id}")
+def delete_venue(venue_id: str, x_user_role: str = Depends(require_role)):
+    if not store.get("venues", venue_id):
+        raise HTTPException(status_code=404, detail="Venue not found")
+
+    for match in store.filter("matches", venue_id=venue_id):
+        store.delete_match_cascade(str(match["id"]))
+    store.delete("venues", venue_id)
+    return {"success": True}
+
+
 @router.get("/{venue_id}/analytics")
 def venue_analytics(venue_id: str):
     return analytics_service.venue_summary(venue_id)

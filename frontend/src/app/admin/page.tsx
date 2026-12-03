@@ -120,6 +120,7 @@ export default function AdminPage() {
   const [tournamentError, setTournamentError] = useState("");
   const [tournamentNotice, setTournamentNotice] = useState("");
   const [access, setAccess] = useState<AccessGrantRow[]>([]);
+  const [deletingKey, setDeletingKey] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -428,6 +429,68 @@ export default function AdminPage() {
       await refreshTournaments();
     } catch (reason) {
       setTournamentError(reason instanceof Error ? reason.message : "Could not update tournament visibility.");
+    }
+  };
+
+  const handleDeleteTournament = async (tournament: TournamentRecord) => {
+    if (!confirm(`Delete "${tournament.name}"? This permanently deletes its teams, players, venues, matches, and access.`)) return;
+    setTournamentError("");
+    setTournamentNotice("");
+    setDeletingKey(`tournament:${tournament.id}`);
+    try {
+      await api.deleteTournament(tournament.id);
+      setTournaments((current) => current.filter((item) => item.id !== tournament.id));
+      setTournamentNotice(`Deleted tournament "${tournament.name}".`);
+      await refreshTournaments();
+      await load();
+    } catch (reason) {
+      setTournamentError(reason instanceof Error ? reason.message : "Could not delete tournament.");
+    } finally {
+      setDeletingKey(null);
+    }
+  };
+
+  const handleDeleteTeam = async (team: Team) => {
+    if (!confirm(`Delete ${team.team_name}? Its players and matches will also be deleted.`)) return;
+    setError("");
+    setDeletingKey(`team:${team.id}`);
+    try {
+      await api.deleteTeam(team.id);
+      setTeams((current) => current.filter((item) => item.id !== team.id));
+      setPlayers((current) => current.filter((item) => item.team_id !== team.id));
+      await load();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not delete team.");
+    } finally {
+      setDeletingKey(null);
+    }
+  };
+
+  const handleDeletePlayer = async (player: Player) => {
+    if (!confirm(`Delete ${player.player_name}?`)) return;
+    setError("");
+    setDeletingKey(`player:${player.id}`);
+    try {
+      await api.deletePlayer(player.id);
+      setPlayers((current) => current.filter((item) => item.id !== player.id));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not delete player.");
+    } finally {
+      setDeletingKey(null);
+    }
+  };
+
+  const handleDeleteVenue = async (venue: Venue) => {
+    if (!confirm(`Delete ${venue.venue_name}? Its matches will also be deleted.`)) return;
+    setError("");
+    setDeletingKey(`venue:${venue.id}`);
+    try {
+      await api.deleteVenue(venue.id);
+      setVenues((current) => current.filter((item) => item.id !== venue.id));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not delete venue.");
+    } finally {
+      setDeletingKey(null);
     }
   };
 
@@ -1025,6 +1088,14 @@ export default function AdminPage() {
                             </>
                           )}
                         </NeonButton>
+                        <NeonButton
+                          className="bg-rose-500/10 text-rose-200 hover:bg-rose-500/20"
+                          onClick={() => handleDeleteTournament(tournament)}
+                          loading={deletingKey === `tournament:${tournament.id}`}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                          Delete
+                        </NeonButton>
                       </div>
                     </div>
                   </div>
@@ -1101,6 +1172,15 @@ export default function AdminPage() {
                       <Pencil className="h-3 w-3" />
                       Logo / Colors
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteTeam(team)}
+                      disabled={deletingKey === `team:${team.id}`}
+                      className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-rose-300/20 bg-rose-400/10 px-2.5 py-1.5 text-xs text-rose-200 hover:bg-rose-400/20 disabled:opacity-50"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                      Delete
+                    </button>
                   </div>
                 ))}
               </div>
@@ -1129,13 +1209,24 @@ export default function AdminPage() {
                   <p className="text-xs text-slate-500">No players added yet. Use Squad Builder above to add or import players.</p>
                 )}
                 {filteredPlayers.map((player) => (
-                  <div key={player.id} className="rounded-2xl border border-white/10 bg-white/5 px-4 py-2.5 text-xs text-slate-300">
-                    <p className="font-semibold text-white">{player.player_name}</p>
-                    <p className="mt-0.5 text-[11px] text-slate-400">
-                      {teamLookup.get(player.team_id)?.team_name || "Team"} • {player.role || "All-rounder"}
-                      {player.batting_style ? ` • ${player.batting_style}` : ""}
-                      {player.bowling_style ? ` • ${player.bowling_style}` : ""}
-                    </p>
+                  <div key={player.id} className="flex items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/5 px-4 py-2.5 text-xs text-slate-300">
+                    <div className="min-w-0">
+                      <p className="font-semibold text-white">{player.player_name}</p>
+                      <p className="mt-0.5 text-[11px] text-slate-400">
+                        {teamLookup.get(player.team_id)?.team_name || "Team"} • {player.role || "All-rounder"}
+                        {player.batting_style ? ` • ${player.batting_style}` : ""}
+                        {player.bowling_style ? ` • ${player.bowling_style}` : ""}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleDeletePlayer(player)}
+                      disabled={deletingKey === `player:${player.id}`}
+                      className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-rose-300/20 bg-rose-400/10 px-2.5 py-1.5 text-xs text-rose-200 hover:bg-rose-400/20 disabled:opacity-50"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                      Delete
+                    </button>
                   </div>
                 ))}
               </div>
@@ -1148,8 +1239,17 @@ export default function AdminPage() {
               <div className="mt-4 space-y-2">
                 {venues.length === 0 && <p className="text-xs text-slate-500">No venues in this tournament yet.</p>}
                 {venues.map((venue) => (
-                  <div key={venue.id} className="rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-slate-300">
-                    {venue.venue_name} {venue.city ? `• ${venue.city}` : ""} {venue.country ? `, ${venue.country}` : ""}
+                  <div key={venue.id} className="flex items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-slate-300">
+                    <span>{venue.venue_name} {venue.city ? `• ${venue.city}` : ""} {venue.country ? `, ${venue.country}` : ""}</span>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteVenue(venue)}
+                      disabled={deletingKey === `venue:${venue.id}`}
+                      className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-rose-300/20 bg-rose-400/10 px-2.5 py-1.5 text-xs text-rose-200 hover:bg-rose-400/20 disabled:opacity-50"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                      Delete
+                    </button>
                   </div>
                 ))}
               </div>

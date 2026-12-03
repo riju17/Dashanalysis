@@ -264,6 +264,19 @@ def get_player(player_id: str):
     return player
 
 
+@router.delete("/{player_id}")
+def delete_player(player_id: str, x_user_role: str = Depends(require_role)):
+    if not store.get("players", player_id):
+        raise HTTPException(status_code=404, detail="Player not found")
+    # Clear references that are not configured with ON DELETE CASCADE.
+    for match in store.filter("matches", player_of_match_id=player_id):
+        store.update("matches", str(match["id"]), {"player_of_match_id": None})
+    for stat in store.filter("player_match_stats", player_id=player_id):
+        store.delete("player_match_stats", str(stat["id"]))
+    store.delete("players", player_id)
+    return {"success": True}
+
+
 @router.get("/{player_id}/analytics", response_model=PlayerAnalyticsResponse)
 def player_analytics(player_id: str):
     return analytics_service.player_summary(player_id)
